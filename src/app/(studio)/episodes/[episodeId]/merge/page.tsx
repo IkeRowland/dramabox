@@ -1,7 +1,9 @@
 import { Suspense } from "react";
+import { MergeExport } from "../../../../../components/merge/MergeExport";
 import { BlockedRow } from "../../../../../components/studio/BlockedRow";
 import { StudioShell } from "../../../../../components/studio/StudioShell";
 import { stageBlocks } from "../../../../../components/studio/stage-blocks";
+import { isStageBlocked } from "../../../../../lib/studio/frame";
 import { EpisodeNotFound } from "../episode-not-found";
 import { loadEpisode } from "../load-episode";
 
@@ -26,18 +28,24 @@ async function MergeStage({
   const loaded = await loadEpisode(episodeId);
   if (!loaded) return <EpisodeNotFound />;
 
+  const episode = loaded.episode;
+  const blocked = isStageBlocked("merge", {
+    rawText: episode.rawText,
+    scriptLockedAt: episode.scriptLockedAt,
+    status: episode.status,
+  });
   const block = stageBlocks.merge;
   return (
-    <StudioShell
-      projectId={loaded.season.projectId}
-      episode={loaded.episode}
-      stagePath="/merge"
-    >
-      <BlockedRow
-        reason={block.reason}
-        href={`/episodes/${loaded.episode.id}${block.path}`}
-        linkLabel={block.linkLabel}
-      />
+    <StudioShell projectId={loaded.season.projectId} episode={episode} stagePath="/merge">
+      <MergeExport>
+        {blocked ? (
+          <BlockedRow
+            reason={block.reason}
+            href={`/episodes/${episode.id}${block.path}`}
+            linkLabel={block.linkLabel}
+          />
+        ) : null}
+      </MergeExport>
     </StudioShell>
   );
 }

@@ -1,7 +1,9 @@
 import { Suspense } from "react";
+import { AssetProduction } from "../../../../../components/assets/AssetProduction";
 import { BlockedRow } from "../../../../../components/studio/BlockedRow";
 import { StudioShell } from "../../../../../components/studio/StudioShell";
 import { stageBlocks } from "../../../../../components/studio/stage-blocks";
+import { isStageBlocked } from "../../../../../lib/studio/frame";
 import { EpisodeNotFound } from "../episode-not-found";
 import { loadEpisode } from "../load-episode";
 
@@ -26,18 +28,28 @@ async function AssetsStage({
   const loaded = await loadEpisode(episodeId);
   if (!loaded) return <EpisodeNotFound />;
 
+  const episode = loaded.episode;
+  const blocked = isStageBlocked("assets", {
+    rawText: episode.rawText,
+    scriptLockedAt: episode.scriptLockedAt,
+    status: episode.status,
+  });
   const block = stageBlocks.assets;
   return (
     <StudioShell
       projectId={loaded.season.projectId}
-      episode={loaded.episode}
+      episode={episode}
       stagePath="/assets"
     >
-      <BlockedRow
-        reason={block.reason}
-        href={`/episodes/${loaded.episode.id}${block.path}`}
-        linkLabel={block.linkLabel}
-      />
+      <AssetProduction>
+        {blocked ? (
+          <BlockedRow
+            reason={block.reason}
+            href={`/episodes/${episode.id}${block.path}`}
+            linkLabel={block.linkLabel}
+          />
+        ) : null}
+      </AssetProduction>
     </StudioShell>
   );
 }

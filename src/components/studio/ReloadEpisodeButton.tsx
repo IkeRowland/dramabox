@@ -9,7 +9,7 @@ export function ReloadEpisodeButton({
   variant,
   label = "Refresh",
 }: {
-  variant: "icon" | "footer";
+  variant: "icon" | "footer" | "header";
   label?: string;
 }) {
   const router = useRouter();
@@ -23,6 +23,15 @@ export function ReloadEpisodeButton({
       <IconButton aria-label={label} onClick={reload}>
         <RefreshIcon />
       </IconButton>
+    );
+  }
+
+  if (variant === "header") {
+    return (
+      <SecondaryButton onClick={reload}>
+        <RefreshIcon />
+        Refresh
+      </SecondaryButton>
     );
   }
 
