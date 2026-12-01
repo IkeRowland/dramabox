@@ -35,6 +35,8 @@ export const railCollapsedStorageKey = "dramabox.studio.railCollapsed";
 
 export const emptyTasksCopy = "No jobs on this episode yet.";
 
+export const jobPollIntervalMs = 3000;
+
 export const modelMenuRows = ["Not chosen"] as const;
 
 const railCatalog: Array<{

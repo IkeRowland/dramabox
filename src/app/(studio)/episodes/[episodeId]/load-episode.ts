@@ -106,3 +106,38 @@ export async function loadEpisode(episodeId: string): Promise<LoadedEpisode | nu
     },
   };
 }
+
+const rewriteStatuses = ["queued", "running", "succeeded", "failed", "blocked", "recoverable"] as const;
+
+export type RewriteJobStatus = (typeof rewriteStatuses)[number];
+
+function isRewriteStatus(value: string): value is RewriteJobStatus {
+  return (rewriteStatuses as readonly string[]).includes(value);
+}
+
+export async function loadRewriteJobs(
+  episodeId: string,
+  organizationId: string,
+): Promise<{ statuses: RewriteJobStatus[]; recoverJobId: string | null } | null> {
+  const supabase = await createClient();
+  const read = await supabase
+    .from("jobs")
+    .select("id, status")
+    .eq("episode_id", episodeId)
+    .eq("organization_id", organizationId)
+    .eq("stage", "rewrite")
+    .order("created_at", { ascending: false });
+
+  if (read.error || !read.data) return null;
+
+  const statuses: RewriteJobStatus[] = [];
+  let recoverJobId: string | null = null;
+  for (const row of read.data as Array<{ id: string; status: string }>) {
+    if (!isRewriteStatus(row.status)) return null;
+    statuses.push(row.status);
+    if (recoverJobId === null && row.status === "recoverable") {
+      recoverJobId = row.id;
+    }
+  }
+  return { statuses, recoverJobId };
+}
