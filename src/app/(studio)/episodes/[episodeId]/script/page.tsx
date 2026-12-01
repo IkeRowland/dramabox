@@ -3,9 +3,10 @@ import { ScriptColumn } from "../../../../../components/script/ScriptColumn";
 import { BlockedRow } from "../../../../../components/studio/BlockedRow";
 import { StudioShell } from "../../../../../components/studio/StudioShell";
 import { stageBlocks } from "../../../../../components/studio/stage-blocks";
-import { EpisodeNotFound } from "../episode-not-found";
-import { loadEpisode } from "../load-episode";
+import { rewritePhaseFor } from "../../../../../lib/jobs/quote";
 import { isStageBlocked } from "../../../../../lib/studio/frame";
+import { EpisodeNotFound } from "../episode-not-found";
+import { loadEpisode, loadRewriteJobs } from "../load-episode";
 
 export default function ScriptPage({
   params,
@@ -34,10 +35,25 @@ async function ScriptStage({
     scriptLockedAt: episode.scriptLockedAt,
     status: episode.status,
   });
+  const rewriteJobs = await loadRewriteJobs(episode.id, episode.organizationId);
+  const rewritePhase = rewriteJobs
+    ? rewritePhaseFor({
+        rawText: episode.rawText,
+        scriptLocked: episode.scriptLockedAt !== null,
+        statuses: rewriteJobs.statuses,
+      })
+    : "blocked";
   const block = stageBlocks.rewrite;
   return (
     <StudioShell projectId={loaded.season.projectId} episode={episode} stagePath="/script">
-      <ScriptColumn mode="rewrite" text={episode.script} revision={crypto.randomUUID()}>
+      <ScriptColumn
+        mode="rewrite"
+        text={episode.script}
+        revision={crypto.randomUUID()}
+        episodeId={episode.id}
+        rewritePhase={rewritePhase}
+        recoverJobId={rewriteJobs?.recoverJobId ?? null}
+      >
         {blocked ? (
           <BlockedRow
             reason={block.reason}

@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { api } from "../../lib/api";
+import type { RewritePhase } from "../../lib/jobs/quote";
 import {
   characterCountLabel,
   columnPlaceholder,
@@ -9,12 +11,16 @@ import {
   rawAutosaveDelayMs,
   rawEmptyStatus,
   rawSavedStateWord,
+  recoverRewriteLabel,
   rewriteAgainLabel,
+  rewriteRecoverStatus,
+  rewriteRunningStatus,
   scriptActionDisabledSuffix,
   showRawEmptyStatus,
   skipRewriteCopiedStatus,
   skipRewriteEnabled,
   skipRewriteLabel,
+  startRewriteLabel,
   type SavedStateWord,
   type ScriptColumnMode,
 } from "../../lib/script/column";
@@ -25,6 +31,7 @@ import {
   uploadLabel,
 } from "../../lib/script/upload";
 import { ChevronRightIcon, RefreshIcon, UploadIcon } from "../studio/icons";
+import { PrimaryButton } from "../ui/PrimaryButton";
 import { SecondaryButton } from "../ui/SecondaryButton";
 
 type ScriptColumnBase = {
@@ -36,7 +43,12 @@ type ScriptColumnBase = {
 
 type ScriptColumnProps =
   | (ScriptColumnBase & { mode: "raw"; episodeId: string })
-  | (ScriptColumnBase & { mode: "rewrite" });
+  | (ScriptColumnBase & {
+      mode: "rewrite";
+      episodeId: string;
+      rewritePhase: RewritePhase;
+      recoverJobId?: string | null;
+    });
 
 type SaveRawResponse = {
   rawText: string;
@@ -44,14 +56,15 @@ type SaveRawResponse = {
 };
 
 export function ScriptColumn(props: ScriptColumnProps) {
-  const episodeId = props.mode === "raw" ? props.episodeId : undefined;
   return (
     <ScriptColumnEditor
       key={props.revision}
       mode={props.mode}
       text={props.text}
-      episodeId={episodeId}
+      episodeId={props.episodeId}
       notice={props.notice}
+      rewritePhase={props.mode === "rewrite" ? props.rewritePhase : "blocked"}
+      recoverJobId={props.mode === "rewrite" ? (props.recoverJobId ?? null) : null}
     >
       {props.children}
     </ScriptColumnEditor>
@@ -63,21 +76,36 @@ function ScriptColumnEditor({
   text,
   episodeId,
   notice = "",
+  rewritePhase,
+  recoverJobId,
   children,
 }: {
   mode: ScriptColumnMode;
   text: string;
   episodeId?: string;
   notice?: string;
+  rewritePhase: RewritePhase;
+  recoverJobId: string | null;
   children?: ReactNode;
 }) {
   const titleId = useId();
+  const router = useRouter();
   const sending = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(text);
   const [savedRaw, setSavedRaw] = useState(text);
   const [inFlight, setInFlight] = useState(false);
   const [statusLine, setStatusLine] = useState(notice);
+  const [rewriteLocal, setRewriteLocal] = useState<"idle" | "running">("idle");
+  const [rewriteError, setRewriteError] = useState("");
+  const showRunning = mode === "rewrite" && (rewritePhase === "running" || rewriteLocal === "running");
+  const showStart = mode === "rewrite" && rewritePhase === "start" && rewriteLocal !== "running";
+  const showRecover = mode === "rewrite" && rewritePhase === "recover" && rewriteLocal !== "running";
+  const statusText = showRunning
+    ? rewriteRunningStatus
+    : showRecover
+      ? rewriteRecoverStatus
+      : rewriteError || statusLine;
   const title = columnTitle(mode);
   const empty = mode === "raw" && showRawEmptyStatus(draft);
   const savedState: SavedStateWord | null =
@@ -126,6 +154,41 @@ function ScriptColumnEditor({
 
     return () => window.clearTimeout(timer);
   }, [mode, episodeId, draft, savedRaw, inFlight, putScript]);
+
+  async function startRewrite() {
+    if (!episodeId || sending.current) return;
+    sending.current = true;
+    setRewriteError("");
+    setRewriteLocal("running");
+    try {
+      await api<{ jobId: string }>(`/api/episodes/${episodeId}/rewrite`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      router.refresh();
+    } catch (error) {
+      setRewriteLocal("idle");
+      setRewriteError(readApiErrorMessage(error));
+    } finally {
+      sending.current = false;
+    }
+  }
+
+  async function recoverRewrite() {
+    if (!episodeId || !recoverJobId || sending.current) return;
+    sending.current = true;
+    try {
+      await api<{ jobId: string }>(`/api/jobs/${recoverJobId}/recover`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      router.refresh();
+    } catch (error) {
+      setRewriteError(readApiErrorMessage(error));
+    } finally {
+      sending.current = false;
+    }
+  }
 
   async function onUpload(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -199,12 +262,22 @@ function ScriptColumnEditor({
             {rawEmptyStatus}
           </p>
         ) : null}
-        {statusLine ? (
+        {statusText ? (
           <p role="status" className="shrink-0 text-sm text-text">
-            {statusLine}
+            {statusText}
           </p>
         ) : null}
         {children ? <div className="shrink-0">{children}</div> : null}
+        {showStart ? (
+          <PrimaryButton className="self-start" data-script-action="start-rewrite" onClick={() => void startRewrite()}>
+            {startRewriteLabel}
+          </PrimaryButton>
+        ) : null}
+        {showRecover ? (
+          <SecondaryButton className="self-start" data-script-action="recover" onClick={() => void recoverRewrite()}>
+            {recoverRewriteLabel}
+          </SecondaryButton>
+        ) : null}
         <textarea
           aria-labelledby={titleId}
           value={draft}

@@ -11,6 +11,7 @@ import {
   type FrameStagePath,
 } from "../../lib/studio/frame";
 import { createClient } from "../../lib/supabase/server";
+import { JobRefresh } from "./JobRefresh";
 import { StudioRail } from "./StudioRail";
 import { StudioTopBar } from "./StudioTopBar";
 
@@ -188,12 +189,15 @@ export async function StudioShell({
   const jobs = orderedJobRows === null ? null : mapJobs(orderedJobRows);
   const sandboxSum = ledgerEntries === null ? null : available(ledgerEntries, "sandbox");
   const episodeCount = episodeCountRead.error ? null : episodeCountRead.count;
+  const refreshOpenJobs =
+    jobs !== null && jobs.some((job) => job.status === "queued" || job.status === "running");
 
   return (
     <div
       data-studio-shell
       className="fixed inset-0 z-10 flex h-screen max-h-screen w-screen flex-col overflow-hidden bg-canvas"
     >
+      {refreshOpenJobs ? <JobRefresh /> : null}
       <StudioTopBar
         projectId={projectId}
         episodeId={episode.id}

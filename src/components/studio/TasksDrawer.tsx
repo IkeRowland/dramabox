@@ -1,9 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { Job, JobStatus } from "../../lib/domain/job";
+import { api } from "../../lib/api";
+import { recoverRewriteLabel } from "../../lib/script/column";
 import { emptyTasksCopy, jobStageLabel, jobStatusWord } from "../../lib/studio/frame";
 import { IconButton } from "../ui/IconButton";
+import { SecondaryButton } from "../ui/SecondaryButton";
 import { CloseIcon, TasksIcon } from "./icons";
 
 function statusClass(status: JobStatus): string {
@@ -21,6 +25,24 @@ export function TasksDrawer({
   loadFailed: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const router = useRouter();
+  const sending = useRef(false);
+
+  async function recover(jobId: string) {
+    if (sending.current) return;
+    sending.current = true;
+    try {
+      await api(`/api/jobs/${jobId}/recover`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      router.refresh();
+    } catch {
+      sending.current = false;
+      return;
+    }
+    sending.current = false;
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -76,6 +98,11 @@ export function TasksDrawer({
                       <p className={`text-sm ${statusClass(job.status)}`}>{jobStatusWord(job.status)}</p>
                       {job.failureReason !== null && job.failureReason.trim() !== "" ? (
                         <p className="text-sm text-text-muted">{job.failureReason}</p>
+                      ) : null}
+                      {job.stage === "rewrite" && job.status === "recoverable" ? (
+                        <SecondaryButton className="mt-2" onClick={() => void recover(job.id)}>
+                          {recoverRewriteLabel}
+                        </SecondaryButton>
                       ) : null}
                     </li>
                   ))}
