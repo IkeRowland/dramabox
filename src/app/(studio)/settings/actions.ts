@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { ApiError, requireMember } from "../../../lib/auth/require-member";
+import { normalizeBannedWord } from "../../../lib/settings/banned-word";
 import { createClient } from "../../../lib/supabase/server";
 
 const createOrganizationSchema = z.strictObject({
@@ -15,6 +16,39 @@ const inviteMemberSchema = z.strictObject({
 
 const removeMemberSchema = z.strictObject({
   userId: z.uuid(),
+});
+
+const themeSchema = z.strictObject({
+  theme: z.enum(["light", "dark", "system"]),
+});
+
+const addVisualStyleSchema = z.strictObject({
+  name: z.string(),
+  promptFragment: z.string(),
+});
+
+const editVisualStyleSchema = z.strictObject({
+  styleId: z.uuid(),
+  name: z.string(),
+  promptFragment: z.string(),
+});
+
+const moveVisualStyleSchema = z.strictObject({
+  styleId: z.uuid(),
+  direction: z.enum(["up", "down"]),
+});
+
+const retireVisualStyleSchema = z.strictObject({
+  styleId: z.uuid(),
+});
+
+const addBannedWordSchema = z.strictObject({
+  word: z.string(),
+  replacement: z.string(),
+});
+
+const removeBannedWordSchema = z.strictObject({
+  wordId: z.uuid(),
 });
 
 export type SettingsActionState = {
@@ -161,6 +195,271 @@ export async function removeMember(
   });
   if (error) {
     return { message: mapOrganizationError(error.message) };
+  }
+
+  revalidatePath("/settings");
+  return null;
+}
+
+function mapPreferenceError(message: string): string {
+  const code = message.trim();
+  if (code === "invalid_theme") {
+    return "Choose light, dark, or system.";
+  }
+  if (code === "blank_visual_style") {
+    return "Enter a visual style name.";
+  }
+  if (code === "blank_prompt_fragment") {
+    return "Enter a prompt fragment.";
+  }
+  if (code === "style_retired") {
+    return "That visual style is retired.";
+  }
+  if (code === "blank_banned_word") {
+    return "Enter a banned word.";
+  }
+  if (code === "duplicate_banned_word") {
+    return "That word is already banned.";
+  }
+  if (code === "not_owner" || code === "forbidden") {
+    return "You are not the owner.";
+  }
+  if (code === "not_authenticated") {
+    return "You need to sign in.";
+  }
+  return "That action could not be completed.";
+}
+
+function zodMessage(
+  error: z.ZodError,
+  fallback: string,
+  fields: Record<string, string>,
+): string {
+  if (unrecognized(error)) {
+    return "The form included a field that is not allowed.";
+  }
+  for (const [field, message] of Object.entries(fields)) {
+    if (error.issues.some((issue) => issue.path[0] === field)) {
+      return message;
+    }
+  }
+  return fallback;
+}
+
+async function ownerFailure(): Promise<string | null> {
+  try {
+    const member = await requireMember();
+    if (member.role !== "owner") {
+      return "You are not the owner.";
+    }
+    return null;
+  } catch (error) {
+    return memberFailure(error);
+  }
+}
+
+export async function setMemberTheme(
+  _previous: SettingsActionState,
+  formData: FormData,
+): Promise<SettingsActionState> {
+  const parsed = readForm(formData, themeSchema);
+  if (!parsed.ok) {
+    return {
+      message: zodMessage(parsed.error, "Choose light, dark, or system.", {
+        theme: "Choose light, dark, or system.",
+      }),
+    };
+  }
+
+  try {
+    await requireMember();
+  } catch (error) {
+    return { message: memberFailure(error) };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_member_theme", {
+    theme: parsed.data.theme,
+  });
+  if (error) {
+    return { message: mapPreferenceError(error.message) };
+  }
+
+  revalidatePath("/settings");
+  return null;
+}
+
+export async function addVisualStyle(
+  _previous: SettingsActionState,
+  formData: FormData,
+): Promise<SettingsActionState> {
+  const parsed = readForm(formData, addVisualStyleSchema);
+  if (!parsed.ok) {
+    return {
+      message: zodMessage(parsed.error, "Enter a visual style name.", {
+        name: "Enter a visual style name.",
+        promptFragment: "Enter a prompt fragment.",
+      }),
+    };
+  }
+
+  const denied = await ownerFailure();
+  if (denied) return { message: denied };
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("add_visual_style", {
+    name: parsed.data.name,
+    prompt_fragment: parsed.data.promptFragment,
+  });
+  if (error) {
+    return { message: mapPreferenceError(error.message) };
+  }
+
+  revalidatePath("/settings");
+  return null;
+}
+
+export async function updateVisualStyle(
+  _previous: SettingsActionState,
+  formData: FormData,
+): Promise<SettingsActionState> {
+  const parsed = readForm(formData, editVisualStyleSchema);
+  if (!parsed.ok) {
+    return {
+      message: zodMessage(parsed.error, "That action could not be completed.", {
+        name: "Enter a visual style name.",
+        promptFragment: "Enter a prompt fragment.",
+      }),
+    };
+  }
+
+  const denied = await ownerFailure();
+  if (denied) return { message: denied };
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("update_visual_style", {
+    style_id: parsed.data.styleId,
+    name: parsed.data.name,
+    prompt_fragment: parsed.data.promptFragment,
+  });
+  if (error) {
+    return { message: mapPreferenceError(error.message) };
+  }
+
+  revalidatePath("/settings");
+  return null;
+}
+
+export async function moveVisualStyle(
+  _previous: SettingsActionState,
+  formData: FormData,
+): Promise<SettingsActionState> {
+  const parsed = readForm(formData, moveVisualStyleSchema);
+  if (!parsed.ok) {
+    return {
+      message: zodMessage(parsed.error, "That action could not be completed.", {}),
+    };
+  }
+
+  const denied = await ownerFailure();
+  if (denied) return { message: denied };
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("move_visual_style", {
+    style_id: parsed.data.styleId,
+    direction: parsed.data.direction,
+  });
+  if (error) {
+    return { message: mapPreferenceError(error.message) };
+  }
+
+  revalidatePath("/settings");
+  return null;
+}
+
+export async function retireVisualStyle(
+  _previous: SettingsActionState,
+  formData: FormData,
+): Promise<SettingsActionState> {
+  const parsed = readForm(formData, retireVisualStyleSchema);
+  if (!parsed.ok) {
+    return {
+      message: zodMessage(parsed.error, "That action could not be completed.", {}),
+    };
+  }
+
+  const denied = await ownerFailure();
+  if (denied) return { message: denied };
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("retire_visual_style", {
+    style_id: parsed.data.styleId,
+  });
+  if (error) {
+    return { message: mapPreferenceError(error.message) };
+  }
+
+  revalidatePath("/settings");
+  return null;
+}
+
+export async function addBannedWord(
+  _previous: SettingsActionState,
+  formData: FormData,
+): Promise<SettingsActionState> {
+  const parsed = readForm(formData, addBannedWordSchema);
+  if (!parsed.ok) {
+    return {
+      message: zodMessage(parsed.error, "Enter a banned word.", {
+        word: "Enter a banned word.",
+      }),
+    };
+  }
+
+  const normalized = normalizeBannedWord(
+    parsed.data.word,
+    parsed.data.replacement,
+  );
+  if (!normalized) {
+    return { message: "Enter a banned word." };
+  }
+
+  const denied = await ownerFailure();
+  if (denied) return { message: denied };
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("add_banned_word", {
+    word: normalized.word,
+    replacement: normalized.replacement,
+  });
+  if (error) {
+    return { message: mapPreferenceError(error.message) };
+  }
+
+  revalidatePath("/settings");
+  return null;
+}
+
+export async function removeBannedWord(
+  _previous: SettingsActionState,
+  formData: FormData,
+): Promise<SettingsActionState> {
+  const parsed = readForm(formData, removeBannedWordSchema);
+  if (!parsed.ok) {
+    return {
+      message: zodMessage(parsed.error, "That action could not be completed.", {}),
+    };
+  }
+
+  const denied = await ownerFailure();
+  if (denied) return { message: denied };
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("remove_banned_word", {
+    word_id: parsed.data.wordId,
+  });
+  if (error) {
+    return { message: mapPreferenceError(error.message) };
   }
 
   revalidatePath("/settings");

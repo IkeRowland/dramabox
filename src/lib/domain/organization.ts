@@ -1,4 +1,5 @@
 export type MemberRole = "owner" | "member";
+export type ThemeChoice = "light" | "dark" | "system";
 
 export interface Organization {
   id: string;
@@ -10,4 +11,5 @@ export interface Membership {
   organizationId: string;
   userId: string;
   role: MemberRole;
+  theme: ThemeChoice;
 }
