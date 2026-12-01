@@ -2,8 +2,15 @@ import type { ReactNode } from "react";
 import type { Episode } from "../../lib/domain/episode";
 import type { Job, JobStage, JobStatus, LedgerEntry } from "../../lib/domain/job";
 import { available } from "../../lib/ledger/available";
+import {
+  byNewest,
+  episodePillLabel,
+  phaseLabel,
+  sandboxPillLabel,
+  studioCountLine,
+  type FrameStagePath,
+} from "../../lib/studio/frame";
 import { createClient } from "../../lib/supabase/server";
-import type { StudioStagePath } from "./stage-blocks";
 import { StudioRail } from "./StudioRail";
 import { StudioTopBar } from "./StudioTopBar";
 
@@ -55,6 +62,7 @@ type JobRow = {
   failure_code: string | null;
   failure_reason: string | null;
   provider_billed: boolean;
+  created_at: string;
 };
 
 function isJobStage(value: string): value is JobStage {
@@ -132,11 +140,6 @@ function mapJobs(rows: JobRow[]): Job[] | null {
   return jobs;
 }
 
-function formatSandboxSum(sum: number): string {
-  if (Number.isInteger(sum)) return String(sum);
-  return sum.toString();
-}
-
 export async function StudioShell({
   projectId,
   episode,
@@ -145,11 +148,11 @@ export async function StudioShell({
 }: {
   projectId: string;
   episode: Episode;
-  stagePath: StudioStagePath;
+  stagePath: FrameStagePath;
   children: ReactNode;
 }) {
   const supabase = await createClient();
-  const [ledgerRead, jobsRead] = await Promise.all([
+  const [ledgerRead, jobsRead, episodeCountRead] = await Promise.all([
     supabase
       .from("ledger_entries")
       .select(
@@ -159,37 +162,60 @@ export async function StudioShell({
     supabase
       .from("jobs")
       .select(
-        "id, organization_id, episode_id, shot_id, stage, status, muapi_request_id, amount_usd, credit_charge, balance_kind, output_path, failure_code, failure_reason, provider_billed",
+        "id, organization_id, episode_id, shot_id, stage, status, muapi_request_id, amount_usd, credit_charge, balance_kind, output_path, failure_code, failure_reason, provider_billed, created_at",
       )
       .eq("episode_id", episode.id)
       .eq("organization_id", episode.organizationId)
       .order("created_at", { ascending: false }),
+    supabase
+      .from("episodes")
+      .select("id", { count: "exact", head: true })
+      .eq("season_id", episode.seasonId)
+      .eq("organization_id", episode.organizationId),
   ]);
 
   const ledgerEntries = ledgerRead.error
     ? null
     : mapLedger((ledgerRead.data ?? []) as LedgerRow[]);
-  const jobs = jobsRead.error ? null : mapJobs((jobsRead.data ?? []) as JobRow[]);
+  const orderedJobRows = jobsRead.error
+    ? null
+    : byNewest(
+        ((jobsRead.data ?? []) as JobRow[]).map((row) => ({
+          ...row,
+          createdAt: typeof row.created_at === "string" ? row.created_at : "",
+        })),
+      );
+  const jobs = orderedJobRows === null ? null : mapJobs(orderedJobRows);
   const sandboxSum = ledgerEntries === null ? null : available(ledgerEntries, "sandbox");
-  const creditLine =
-    sandboxSum === null || !Number.isFinite(sandboxSum)
-      ? "Credits could not be loaded."
-      : `Sandbox ${formatSandboxSum(sandboxSum)}`;
+  const episodeCount = episodeCountRead.error ? null : episodeCountRead.count;
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col">
+    <div
+      data-studio-shell
+      className="fixed inset-0 z-10 flex h-screen max-h-screen w-screen flex-col overflow-hidden bg-canvas"
+    >
       <StudioTopBar
         projectId={projectId}
+        episodeId={episode.id}
         title={episode.title}
+        episodeLabel={episodePillLabel(episode.position, episodeCount)}
+        phase={phaseLabel(stagePath)}
+        countLine={studioCountLine(0, 0)}
         resolution={episode.resolution}
-        creditLine={creditLine}
+        creditLine={sandboxPillLabel(sandboxSum)}
         jobs={jobs ?? []}
         jobsLoadFailed={jobs === null}
       />
-      <div className="flex flex-1 flex-col gap-6 px-6 py-6 md:flex-row">
-        <StudioRail episodeId={episode.id} stagePath={stagePath} />
-        <div className="flex min-w-0 flex-1 flex-col gap-4">{children}</div>
+      <div className="flex min-h-0 flex-1">
+        <StudioRail
+          episodeId={episode.id}
+          stagePath={stagePath}
+          rawText={episode.rawText}
+          scriptLockedAt={episode.scriptLockedAt}
+          status={episode.status}
+        />
+        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto px-6 py-6">{children}</main>
       </div>
-    </main>
+    </div>
   );
 }
