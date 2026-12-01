@@ -1,11 +1,15 @@
-import { Suspense } from "react";
-import Link from "next/link";
+import { Suspense, type ReactNode } from "react";
 import { redirect } from "next/navigation";
+import { AssetLibraryPanel } from "../../../../../components/projects/AssetLibraryPanel";
+import { EpisodeGrid } from "../../../../../components/projects/EpisodeGrid";
+import type { ProjectEpisodeCard } from "../../../../../components/projects/EpisodeCard";
+import { ProjectSectionTabs } from "../../../../../components/projects/ProjectSectionTabs";
+import { ProjectSummaryBar } from "../../../../../components/projects/ProjectSummaryBar";
 import { ApiError, requireMember } from "../../../../../lib/auth/require-member";
 import type { Episode, Season } from "../../../../../lib/domain/episode";
 import type { AspectRatio } from "../../../../../lib/domain/project";
+import { mergeExists } from "../../../../../lib/projects/episode-card";
 import { createClient } from "../../../../../lib/supabase/server";
-import { AddEpisodeForm } from "./add-episode-form";
 
 function relatedName(
   value: { name: string } | { name: string }[] | null,
@@ -19,12 +23,6 @@ function isAspectRatio(value: string): value is AspectRatio {
   return value === "16:9" || value === "9:16";
 }
 
-function statusLabel(status: Episode["status"]): "Draft" | "Locked" | "Done" {
-  if (status === "locked") return "Locked";
-  if (status === "done") return "Done";
-  return "Draft";
-}
-
 function isEpisodeStatus(value: string): value is Episode["status"] {
   return value === "draft" || value === "locked" || value === "done";
 }
@@ -34,11 +32,19 @@ function librarySelected(tab: string | string[] | undefined): boolean {
   return value === "library";
 }
 
+function ProjectFrame({ children }: { children: ReactNode }) {
+  return (
+    <main className="flex h-[calc(100dvh-3.5rem)] w-full flex-col overflow-hidden px-8 py-8">
+      {children}
+    </main>
+  );
+}
+
 function ProjectNotFound() {
   return (
     <div className="flex flex-col gap-2">
-      <h1 className="text-2xl font-semibold tracking-tight">Project</h1>
-      <p className="text-sm">This project could not be found.</p>
+      <h1 className="text-lg font-bold tracking-[-0.02em] text-text">Project</h1>
+      <p className="text-sm text-text-muted">This project could not be found.</p>
     </div>
   );
 }
@@ -51,13 +57,18 @@ export default function ProjectPage({
   searchParams: Promise<{ tab?: string | string[] }>;
 }) {
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3 px-6 py-16">
-      <Suspense fallback={<p className="text-sm">Loading project…</p>}>
+    <ProjectFrame>
+      <Suspense fallback={<p className="text-sm text-text-muted">Loading project…</p>}>
         <ProjectDetails params={params} searchParams={searchParams} />
       </Suspense>
-    </main>
+    </ProjectFrame>
   );
 }
+
+type JobRow = {
+  stage: string;
+  status: string;
+};
 
 type EpisodeRow = {
   id: string;
@@ -66,7 +77,9 @@ type EpisodeRow = {
   position: number;
   title: string;
   resolution: string;
+  script: string | null;
   status: string;
+  jobs: JobRow[] | JobRow | null;
 };
 
 type SeasonRow = {
@@ -79,6 +92,12 @@ type SeasonRow = {
 };
 
 function episodeRows(value: EpisodeRow[] | EpisodeRow | null): EpisodeRow[] {
+  if (Array.isArray(value)) return value;
+  if (value) return [value];
+  return [];
+}
+
+function jobRows(value: JobRow[] | JobRow | null): JobRow[] {
   if (Array.isArray(value)) return value;
   if (value) return [value];
   return [];
@@ -104,7 +123,7 @@ async function ProjectDetails({
 
   if (membership.error) {
     return (
-      <p role="alert" className="text-sm">
+      <p role="alert" className="text-sm text-danger">
         Your membership could not be loaded.
       </p>
     );
@@ -152,29 +171,37 @@ async function ProjectDetails({
   const seasonsLoaded = await supabase
     .from("seasons")
     .select(
-      "id, project_id, organization_id, position, boundary, episodes(id, season_id, organization_id, position, title, resolution, status)",
+      "id, project_id, organization_id, position, boundary, episodes(id, season_id, organization_id, position, title, resolution, script, status, jobs(stage, status))",
     )
     .eq("project_id", projectId)
     .order("position", { ascending: true });
 
+  const styleName = relatedName(row.visual_styles);
+
   if (seasonsLoaded.error) {
     return (
-      <div className="flex flex-col gap-3">
-        <ProjectHeading
+      <div className="flex min-h-0 flex-1 flex-col gap-5">
+        <ProjectSummaryBar
           name={row.name}
-          styleName={relatedName(row.visual_styles)}
-          aspectRatio={row.aspect_ratio}
+          styleName={styleName}
+          episodeCount={0}
+          projectId={row.id}
+          seasonId={null}
+        />
+        <ProjectSectionTabs
           projectId={row.id}
           showLibrary={showLibrary}
+          episodeCount={0}
+          libraryCount={0}
         />
-        <p role="alert" className="text-sm">
+        <p role="alert" className="text-sm text-danger">
           Seasons could not be loaded.
         </p>
       </div>
     );
   }
 
-  const seasons: Array<Season & { episodes: Episode[] }> = [];
+  const seasons: Array<Season & { episodes: ProjectEpisodeCard[] }> = [];
   for (const seasonRow of (seasonsLoaded.data ?? []) as SeasonRow[]) {
     if (
       seasonRow.organization_id !== member.organizationId ||
@@ -183,7 +210,7 @@ async function ProjectDetails({
       continue;
     }
 
-    const episodes: Episode[] = [];
+    const episodes: ProjectEpisodeCard[] = [];
     for (const episodeRow of episodeRows(seasonRow.episodes)) {
       if (
         episodeRow.organization_id !== member.organizationId ||
@@ -194,15 +221,13 @@ async function ProjectDetails({
       }
       episodes.push({
         id: episodeRow.id,
-        seasonId: episodeRow.season_id,
-        organizationId: episodeRow.organization_id,
         position: episodeRow.position,
         title: episodeRow.title,
         resolution: episodeRow.resolution,
-        rawText: "",
-        script: "",
-        scriptLockedAt: null,
         status: episodeRow.status,
+        script: typeof episodeRow.script === "string" ? episodeRow.script : "",
+        merged: mergeExists(jobRows(episodeRow.jobs)),
+        duration: null,
       });
     }
     episodes.sort((left, right) => left.position - right.position);
@@ -218,86 +243,34 @@ async function ProjectDetails({
   }
   seasons.sort((left, right) => left.position - right.position);
 
-  const styleName = relatedName(row.visual_styles);
+  const current = seasons[0] ?? null;
+  const episodes = current?.episodes ?? [];
+  const scriptHref = episodes[0] ? `/episodes/${episodes[0].id}/script` : null;
 
   return (
-    <div className="flex flex-col gap-6">
-      <ProjectHeading
+    <div className="flex min-h-0 flex-1 flex-col gap-5">
+      <ProjectSummaryBar
         name={row.name}
         styleName={styleName}
-        aspectRatio={row.aspect_ratio}
+        episodeCount={episodes.length}
+        projectId={row.id}
+        seasonId={current?.id ?? null}
+      />
+      <ProjectSectionTabs
         projectId={row.id}
         showLibrary={showLibrary}
+        episodeCount={episodes.length}
+        libraryCount={0}
       />
-      {showLibrary ? (
-        <p className="text-sm">Extraction comes after a locked script.</p>
-      ) : seasons.length === 0 ? (
-        <p className="text-sm">This project has no season.</p>
-      ) : (
-        <div className="flex flex-col gap-8">
-          {seasons.map((season) => (
-            <section key={season.id} className="flex flex-col gap-4">
-              <h2 className="text-lg font-medium">Season {season.position}</h2>
-              <ul className="flex flex-col gap-3">
-                {season.episodes.map((episode) => (
-                  <li key={episode.id}>
-                    <article className="flex flex-col gap-2 border border-zinc-200 p-4 dark:border-zinc-800">
-                      <h3 className="text-base font-medium">{episode.title}</h3>
-                      <p className="text-sm">{statusLabel(episode.status)}</p>
-                      <p className="text-sm">{episode.resolution}</p>
-                      <Link
-                        href={`/episodes/${episode.id}/raw`}
-                        className="w-fit text-sm font-medium underline"
-                      >
-                        Open Studio
-                      </Link>
-                    </article>
-                  </li>
-                ))}
-              </ul>
-              <AddEpisodeForm projectId={row.id} seasonId={season.id} />
-            </section>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ProjectHeading({
-  name,
-  styleName,
-  aspectRatio,
-  projectId,
-  showLibrary,
-}: {
-  name: string;
-  styleName: string | null;
-  aspectRatio: AspectRatio;
-  projectId: string;
-  showLibrary: boolean;
-}) {
-  return (
-    <div className="flex flex-col gap-3">
-      <h1 className="text-2xl font-semibold tracking-tight">{name}</h1>
-      <p className="text-sm">{styleName ?? "Visual style unavailable"}</p>
-      <p className="text-sm">Aspect ratio {aspectRatio}</p>
-      <nav aria-label="Project sections" className="flex gap-4">
-        <Link
-          href={`/projects/${projectId}`}
-          aria-current={showLibrary ? undefined : "page"}
-          className={showLibrary ? "text-sm" : "text-sm font-semibold underline"}
-        >
-          Episodes
-        </Link>
-        <Link
-          href={`/projects/${projectId}?tab=library`}
-          aria-current={showLibrary ? "page" : undefined}
-          className={showLibrary ? "text-sm font-semibold underline" : "text-sm"}
-        >
-          Asset Library
-        </Link>
-      </nav>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {showLibrary ? (
+          <AssetLibraryPanel scriptHref={scriptHref} />
+        ) : current ? (
+          <EpisodeGrid projectId={row.id} seasonId={current.id} episodes={episodes} />
+        ) : (
+          <p className="text-sm text-text-muted">This project has no season.</p>
+        )}
+      </div>
     </div>
   );
 }
