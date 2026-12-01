@@ -1,0 +1,236 @@
+"use client";
+
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { api } from "../../lib/api";
+import type { AspectRatio } from "../../lib/domain/project";
+import {
+  buildCreateProjectBody,
+  canCreateProject,
+  launcherCopy,
+  type StylePreset,
+} from "../../lib/projects/launcher";
+import { PrimaryButton } from "../ui/PrimaryButton";
+import { SecondaryButton } from "../ui/SecondaryButton";
+import { PlusIcon } from "./icons";
+
+const controlClass =
+  "h-10 w-full rounded-control border border-border bg-raised px-3 text-sm font-normal text-text outline-none focus-visible:ring-2 focus-visible:ring-accent";
+
+function messageFor(error: unknown): string {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "error" in error &&
+    typeof error.error === "object" &&
+    error.error !== null &&
+    "message" in error.error &&
+    typeof error.error.message === "string" &&
+    error.error.message.trim() !== ""
+  ) {
+    return error.error.message;
+  }
+  return "That project could not be created.";
+}
+
+export function NewProjectDialog({
+  open,
+  styles,
+  onClose,
+}: {
+  open: boolean;
+  styles: StylePreset[];
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const titleId = useId();
+  const subtitleId = useId();
+  const styleHelpId = useId();
+  const aspectHelpId = useId();
+  const nameRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const pendingRef = useRef(false);
+  const [name, setName] = useState("");
+  const [styleId, setStyleId] = useState(styles[0]?.id ?? "");
+  const [aspectRatio, setAspectRatio] = useState<AspectRatio>("16:9");
+  const [message, setMessage] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  const selected = styles.find((style) => style.id === styleId) ?? styles[0] ?? null;
+  const canSubmit = canCreateProject(name, selected) && !pending;
+
+  useEffect(() => {
+    if (!open) return;
+    const previouslyFocused = document.activeElement;
+    const frame = window.requestAnimationFrame(() => {
+      nameRef.current?.focus();
+    });
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+        return;
+      }
+      if (event.key !== "Tab" || !panelRef.current) return;
+      const focusable = panelRef.current.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), input:not(:disabled), select:not(:disabled), a[href]',
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
+    }
+
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener("keydown", onKeyDown);
+      if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus();
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pendingRef.current || !selected || !canCreateProject(name, selected)) return;
+    pendingRef.current = true;
+    setMessage(null);
+    setPending(true);
+    try {
+      const created = await api<{ id: string }>("/api/projects", {
+        method: "POST",
+        body: JSON.stringify(
+          buildCreateProjectBody({
+            name,
+            style: selected,
+            aspectRatio,
+          }),
+        ),
+      });
+      router.push(`/projects/${created.id}`);
+    } catch (error) {
+      pendingRef.current = false;
+      setMessage(messageFor(error));
+      setPending(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center bg-scrim p-4 backdrop-blur-md"
+      onMouseDown={onClose}
+    >
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={subtitleId}
+        className="flex w-[440px] max-w-full flex-col gap-5 rounded-dialog border border-border bg-raised p-6 shadow-card"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <div className="flex items-start gap-3">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-small bg-accent/15 text-accent">
+            <PlusIcon />
+          </span>
+          <div className="min-w-0">
+            <h2 id={titleId} className="text-base font-bold tracking-[-0.02em] text-text">
+              {launcherCopy.dialogTitle}
+            </h2>
+            <p id={subtitleId} className="text-[13px] text-text-muted">
+              {launcherCopy.dialogSubtitle}
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={onSubmit} className="flex flex-col gap-4">
+          <label htmlFor="project-name" className="flex flex-col gap-2 text-sm font-medium text-text">
+            <span>
+              {launcherCopy.projectName}{" "}
+              <span className="text-danger" aria-hidden="true">
+                *
+              </span>
+            </span>
+            <input
+              ref={nameRef}
+              id="project-name"
+              name="name"
+              type="text"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder={launcherCopy.projectNamePlaceholder}
+              autoComplete="off"
+              aria-required="true"
+              className={controlClass}
+            />
+          </label>
+
+          <label htmlFor="visual-style" className="flex flex-col gap-2 text-sm font-medium text-text">
+            {launcherCopy.visualStyle}
+            <select
+              id="visual-style"
+              name="visualStyle"
+              value={selected?.id ?? ""}
+              onChange={(event) => setStyleId(event.target.value)}
+              aria-describedby={styleHelpId}
+              disabled={styles.length === 0}
+              className={controlClass}
+            >
+              {styles.length === 0 ? <option value="">No visual styles</option> : null}
+              {styles.map((style) => (
+                <option key={style.id} value={style.id}>
+                  {style.name}
+                </option>
+              ))}
+            </select>
+            <span id={styleHelpId} className="text-xs font-normal break-words text-text-muted">
+              {selected ? selected.promptFragment : launcherCopy.noStyles}
+            </span>
+          </label>
+
+          <label htmlFor="aspect-ratio" className="flex flex-col gap-2 text-sm font-medium text-text">
+            {launcherCopy.aspectRatio}
+            <select
+              id="aspect-ratio"
+              name="aspectRatio"
+              value={aspectRatio}
+              onChange={(event) => setAspectRatio(event.target.value as AspectRatio)}
+              aria-describedby={aspectHelpId}
+              className={controlClass}
+            >
+              <option value="16:9">{launcherCopy.aspectLandscape}</option>
+              <option value="9:16">{launcherCopy.aspectPortrait}</option>
+            </select>
+            <span id={aspectHelpId} className="text-xs font-normal text-text-muted">
+              {launcherCopy.aspectHelp}
+            </span>
+          </label>
+
+          {message ? (
+            <p role="alert" className="text-sm text-danger">
+              {message}
+            </p>
+          ) : null}
+
+          <div className="flex justify-end gap-3 pt-1">
+            <SecondaryButton type="button" onClick={onClose} disabled={pending}>
+              {launcherCopy.cancel}
+            </SecondaryButton>
+            <PrimaryButton type="submit" disabled={!canSubmit}>
+              <PlusIcon />
+              {pending ? "Creating project…" : launcherCopy.create}
+            </PrimaryButton>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

@@ -1,62 +1,54 @@
-import { Suspense } from "react";
-import Link from "next/link";
+import { Suspense, type ReactNode } from "react";
 import { redirect } from "next/navigation";
-import type { AspectRatio } from "../../../../lib/domain/project";
+import { ProjectLauncher } from "../../../../components/projects/ProjectLauncher";
+import {
+  activeStylePresets,
+  launcherCopy,
+  projectFromRow,
+  type LauncherProject,
+} from "../../../../lib/projects/launcher";
 import { createClient } from "../../../../lib/supabase/server";
 
-type ProjectCard = {
-  id: string;
-  name: string;
-  aspectRatio: AspectRatio;
-  styleName: string;
-  episodeCount: number;
-};
-
-function relatedName(
-  value: { name: string } | { name: string }[] | null,
-): string | null {
-  const row = Array.isArray(value) ? value[0] : value;
-  if (!row || typeof row.name !== "string" || row.name.trim() === "") return null;
-  return row.name;
+function dialogRequested(value: string | string[] | undefined): boolean {
+  const flag = Array.isArray(value) ? value[0] : value;
+  return flag === "1";
 }
 
-function isAspectRatio(value: string): value is AspectRatio {
-  return value === "16:9" || value === "9:16";
-}
-
-function countEpisodes(seasons: unknown): number {
-  const seasonRows = Array.isArray(seasons) ? seasons : seasons ? [seasons] : [];
-  let count = 0;
-  for (const season of seasonRows) {
-    if (!season || typeof season !== "object" || !("episodes" in season)) continue;
-    const episodes = (season as { episodes: unknown }).episodes;
-    if (Array.isArray(episodes)) {
-      count += episodes.length;
-    } else if (episodes && typeof episodes === "object") {
-      count += 1;
-    }
-  }
-  return count;
-}
-
-export default function ProjectsPage() {
+function LauncherFrame({ children }: { children: ReactNode }) {
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-6 py-16">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">Projects</h1>
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          Start a project and lock the frame you will deliver.
-        </p>
-      </div>
-      <Suspense fallback={<p className="text-sm">Loading projects…</p>}>
-        <ProjectLauncher />
-      </Suspense>
+    <main className="flex h-[calc(100dvh-3.5rem)] w-full flex-col overflow-hidden px-8 py-8">
+      {children}
     </main>
   );
 }
 
-async function ProjectLauncher() {
-  const supabase = await createClient();
+export default function ProjectsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ new?: string | string[] }>;
+}) {
+  return (
+    <Suspense
+      fallback={
+        <LauncherFrame>
+          <h1 className="text-[32px] leading-none font-bold tracking-[-0.02em] text-text">
+            {launcherCopy.title}
+          </h1>
+          <p className="mt-4 text-sm text-text-muted">Loading projects…</p>
+        </LauncherFrame>
+      }
+    >
+      <ProjectsContent searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function ProjectsContent({
+  searchParams,
+}: {
+  searchParams: Promise<{ new?: string | string[] }>;
+}) {
+  const [{ new: newFlag }, supabase] = await Promise.all([searchParams, createClient()]);
   const { data } = await supabase.auth.getUser();
   if (!data.user) redirect("/sign-in");
 
@@ -67,9 +59,11 @@ async function ProjectLauncher() {
 
   if (membership.error) {
     return (
-      <p role="alert" className="text-sm">
-        Your membership could not be loaded.
-      </p>
+      <LauncherFrame>
+        <p role="alert" className="text-sm">
+          Your membership could not be loaded.
+        </p>
+      </LauncherFrame>
     );
   }
 
@@ -79,97 +73,68 @@ async function ProjectLauncher() {
 
   if (membership.data.length !== 1) {
     return (
-      <p role="alert" className="text-sm">
-        You cannot open projects for this account.
-      </p>
+      <LauncherFrame>
+        <p role="alert" className="text-sm">
+          You cannot open projects for this account.
+        </p>
+      </LauncherFrame>
     );
   }
 
-  const listed = await supabase
-    .from("projects")
-    .select("id, name, aspect_ratio, created_at, visual_styles(name), seasons(episodes(id))")
-    .order("created_at", { ascending: false });
+  const [listed, stylesResult] = await Promise.all([
+    supabase
+      .from("projects")
+      .select(
+        "id, name, aspect_ratio, cover_path, created_at, visual_styles(name), seasons(episodes(status, script, jobs(status)))",
+      )
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("visual_styles")
+      .select("id, name, prompt_fragment, position, retired_at")
+      .is("retired_at", null),
+  ]);
 
   if (listed.error) {
     return (
-      <p role="alert" className="text-sm">
-        Projects could not be loaded.
-      </p>
+      <LauncherFrame>
+        <p role="alert" className="text-sm">
+          Projects could not be loaded.
+        </p>
+      </LauncherFrame>
     );
   }
 
-  const projects: ProjectCard[] = [];
+  const projects: LauncherProject[] = [];
   for (const row of listed.data ?? []) {
-    const record = row as {
-      id: string;
-      name: string;
-      aspect_ratio: string;
-      visual_styles: { name: string } | { name: string }[] | null;
-      seasons: unknown;
-    };
-    if (!isAspectRatio(record.aspect_ratio)) continue;
-    projects.push({
-      id: record.id,
-      name: record.name,
-      aspectRatio: record.aspect_ratio,
-      styleName: relatedName(record.visual_styles) ?? "Visual style unavailable",
-      episodeCount: countEpisodes(record.seasons),
-    });
+    const project = projectFromRow(row);
+    if (project) projects.push(project);
   }
 
   if ((listed.data ?? []).length > 0 && projects.length === 0) {
     return (
-      <p role="alert" className="text-sm">
-        Projects could not be loaded.
-      </p>
+      <LauncherFrame>
+        <p role="alert" className="text-sm">
+          Projects could not be loaded.
+        </p>
+      </LauncherFrame>
     );
   }
 
-  if (projects.length === 0) {
-    return (
-      <div className="flex flex-col gap-4">
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          You have no projects yet.
-        </p>
-        <Link
-          href="/projects/new"
-          className="w-fit rounded-md bg-foreground px-4 py-2 text-sm font-medium text-background"
-        >
-          New Project
-        </Link>
-      </div>
-    );
-  }
+  const styles = stylesResult.error ? [] : activeStylePresets(stylesResult.data ?? []);
 
   return (
-    <div className="flex flex-col gap-6">
-      <Link
-        href="/projects/new"
-        className="w-fit rounded-md bg-foreground px-4 py-2 text-sm font-medium text-background"
-      >
-        New Project
-      </Link>
-      <ul className="flex flex-col gap-4">
-        {projects.map((project) => (
-          <li key={project.id}>
-            <article className="flex flex-col gap-3 border border-zinc-200 p-4 dark:border-zinc-800">
-              <div
-                className="aspect-video w-full bg-zinc-100 dark:bg-zinc-900"
-                aria-hidden="true"
-              />
-              <h2 className="text-lg font-medium">
-                <Link href={`/projects/${project.id}`}>{project.name}</Link>
-              </h2>
-              <p className="text-sm">Not started</p>
-              <p className="text-sm">{project.styleName}</p>
-              <p className="text-sm">{project.aspectRatio}</p>
-              <p className="text-sm">Characters 0</p>
-              <p className="text-sm">Scenes 0</p>
-              <p className="text-sm">Episodes {project.episodeCount}</p>
-            </article>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <LauncherFrame>
+      {stylesResult.error ? (
+        <p role="alert" className="mb-4 text-sm">
+          Visual styles could not be loaded.
+        </p>
+      ) : null}
+      <ProjectLauncher
+        projects={projects}
+        styles={styles}
+        visualStyleCount={stylesResult.error ? null : styles.length}
+        dialogRequested={dialogRequested(newFlag)}
+      />
+    </LauncherFrame>
   );
 }
