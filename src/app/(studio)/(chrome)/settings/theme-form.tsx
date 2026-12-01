@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import type { ThemeChoice } from "../../../lib/domain/organization";
+import type { ThemeChoice } from "../../../../lib/domain/organization";
 import { setMemberTheme, type SettingsActionState } from "./actions";
 
 const initialState: SettingsActionState = null;

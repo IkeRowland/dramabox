@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import { createClient } from "../../../../lib/supabase/server";
+import { createClient } from "../../../../../lib/supabase/server";
 import { NewProjectForm } from "./new-project-form";
 
 export default function NewProjectPage() {

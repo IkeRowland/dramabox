@@ -1,36 +1,111 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
   color-scheme: light;
+  --base: #f7f8fa;
+  --raised: #ffffff;
+  --soft: #fafbfc;
+  --raised-2: #f1f3f6;
+  --raised-3: #e7e9ee;
+  --border: #e7e9ee;
+  --border-strong: #d6dae1;
+  --text: #17181a;
+  --text-muted: #5c6370;
+  --text-faint: #9aa1ad;
+  --accent: #ea580c;
+  --primary: #f97316;
+  --primary-hover: #ea580c;
+  --success: #16a34a;
+  --warning: #d97706;
+  --danger: #dc2626;
+  --media: #0b0d10;
+  --scrim: rgba(15, 23, 42, 0.45);
+  --card-shadow: none;
+  --background: var(--base);
+  --foreground: var(--text);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --base: #0b0f16;
+  --raised: #131a24;
+  --soft: #0e141d;
+  --raised-2: #182230;
+  --raised-3: #1f2a38;
+  --border: rgba(148, 163, 184, 0.14);
+  --border-strong: rgba(148, 163, 184, 0.28);
+  --text: #f1f5f9;
+  --text-muted: rgba(226, 232, 240, 0.65);
+  --text-faint: #8b94a3;
+  --accent: #ffb076;
+  --primary: #f97316;
+  --primary-hover: #ea580c;
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --media: #0b0d10;
+  --scrim: rgba(0, 0, 0, 0.6);
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 14px rgba(0, 0, 0, 0.35);
+  --background: var(--base);
+  --foreground: var(--text);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) {
+    color-scheme: dark;
+    --base: #0b0f16;
+    --raised: #131a24;
+    --soft: #0e141d;
+    --raised-2: #182230;
+    --raised-3: #1f2a38;
+    --border: rgba(148, 163, 184, 0.14);
+    --border-strong: rgba(148, 163, 184, 0.28);
+    --text: #f1f5f9;
+    --text-muted: rgba(226, 232, 240, 0.65);
+    --text-faint: #8b94a3;
+    --accent: #ffb076;
+    --primary: #f97316;
+    --primary-hover: #ea580c;
+    --success: #4ade80;
+    --warning: #fbbf24;
+    --danger: #f87171;
+    --media: #0b0d10;
+    --scrim: rgba(0, 0, 0, 0.6);
+    --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 14px rgba(0, 0, 0, 0.35);
+    --background: var(--base);
+    --foreground: var(--text);
+  }
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-:root[data-theme="dark"] {
-  --background: #0a0a0a;
-  --foreground: #ededed;
-  color-scheme: dark;
-}
-
-:root[data-theme="light"] {
-  --background: #ffffff;
-  --foreground: #171717;
-  color-scheme: light;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]):not([data-theme="dark"]) {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-    color-scheme: dark;
-  }
+  --color-canvas: var(--base);
+  --color-raised: var(--raised);
+  --color-soft: var(--soft);
+  --color-raised-2: var(--raised-2);
+  --color-raised-3: var(--raised-3);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-text: var(--text);
+  --color-text-muted: var(--text-muted);
+  --color-text-faint: var(--text-faint);
+  --color-accent: var(--accent);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-media-well: var(--media);
+  --color-scrim: var(--scrim);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --radius-small: 8px;
+  --radius-control: 10px;
+  --radius-card: 14px;
+  --radius-dialog: 20px;
+  --radius-pill: 999px;
+  --shadow-card: var(--card-shadow);
 }
 
 @custom-variant dark {
@@ -50,8 +125,16 @@
   }
 }
 
+html {
+  background: var(--base);
+  color: var(--text);
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--base);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  letter-spacing: -0.01em;
 }

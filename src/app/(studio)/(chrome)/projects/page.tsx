@@ -1,8 +1,8 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import type { AspectRatio } from "../../../lib/domain/project";
-import { createClient } from "../../../lib/supabase/server";
+import type { AspectRatio } from "../../../../lib/domain/project";
+import { createClient } from "../../../../lib/supabase/server";
 
 type ProjectCard = {
   id: string;

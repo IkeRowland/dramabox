@@ -2,8 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { ApiError, requireMember } from "../../../../lib/auth/require-member";
-import { createClient } from "../../../../lib/supabase/server";
+import { ApiError, requireMember } from "../../../../../lib/auth/require-member";
+import { createClient } from "../../../../../lib/supabase/server";
 
 const addEpisodeSchema = z.strictObject({
   seasonId: z.uuid(),

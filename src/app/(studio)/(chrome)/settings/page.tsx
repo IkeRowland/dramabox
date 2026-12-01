@@ -1,10 +1,10 @@
 import { Suspense, type ReactNode } from "react";
 import { redirect } from "next/navigation";
-import type { BannedWord } from "../../../lib/domain/banned-word";
-import type { MemberRole, ThemeChoice } from "../../../lib/domain/organization";
-import type { VisualStyle } from "../../../lib/domain/project";
-import { isThemeChoice } from "../../../lib/settings/theme";
-import { createClient } from "../../../lib/supabase/server";
+import type { BannedWord } from "../../../../lib/domain/banned-word";
+import type { MemberRole, ThemeChoice } from "../../../../lib/domain/organization";
+import type { VisualStyle } from "../../../../lib/domain/project";
+import { isThemeChoice } from "../../../../lib/settings/theme";
+import { createClient } from "../../../../lib/supabase/server";
 import { AddBannedWordForm } from "./add-banned-word-form";
 import { AddVisualStyleForm } from "./add-visual-style-form";
 import { CreateOrganizationForm } from "./create-organization-form";

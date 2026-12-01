@@ -19,7 +19,7 @@ export function SignOutForm() {
       <button
         type="submit"
         disabled={pending}
-        className="rounded-md border border-foreground px-3 py-1.5 text-sm font-medium disabled:opacity-60"
+        className="inline-flex h-9 items-center rounded-pill px-3 text-sm font-medium text-text-muted hover:bg-raised-3 hover:text-text disabled:opacity-60"
       >
         {pending ? "Signing out…" : "Sign out"}
       </button>

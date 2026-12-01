@@ -2,9 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { ApiError, requireMember } from "../../../lib/auth/require-member";
-import { normalizeBannedWord } from "../../../lib/settings/banned-word";
-import { createClient } from "../../../lib/supabase/server";
+import { ApiError, requireMember } from "../../../../lib/auth/require-member";
+import { normalizeBannedWord } from "../../../../lib/settings/banned-word";
+import { createClient } from "../../../../lib/supabase/server";
 
 const createOrganizationSchema = z.strictObject({
   name: z.string().trim().min(1),
@@ -286,6 +286,7 @@ export async function setMemberTheme(
   }
 
   revalidatePath("/settings");
+  revalidatePath("/", "layout");
   return null;
 }
 
