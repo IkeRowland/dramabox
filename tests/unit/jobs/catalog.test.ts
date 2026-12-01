@@ -42,10 +42,9 @@ test("the chat draft selector returns the single match and null otherwise", () =
 });
 
 test("a catalog row stores the endpoint path and leaves both prices empty", () => {
-  const row = catalogRowFromDetail(
-    { name: "router", endpoint: "/api/v1/generate", endpoint_url: "playground-slug" },
-    { input_schema: promptSchema },
-  );
+  const source = listItem("router");
+  const row = catalogRowFromDetail(source, { input_schema: promptSchema });
+  expect(source.endpoint_url).toBe("playground-slug");
   expect(row.endpoint).toBe("/api/v1/generate");
   expect(row).not.toHaveProperty("endpoint_url");
   expect(row.latestAmountUsd).toBeNull();
