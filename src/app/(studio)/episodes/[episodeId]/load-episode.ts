@@ -1,0 +1,108 @@
+import { redirect } from "next/navigation";
+import { ApiError, requireMember } from "../../../../lib/auth/require-member";
+import type { Episode, Season } from "../../../../lib/domain/episode";
+import { createClient } from "../../../../lib/supabase/server";
+
+export type LoadedEpisode = {
+  episode: Episode;
+  season: Season;
+};
+
+function isStatus(value: string): value is Episode["status"] {
+  return value === "draft" || value === "locked" || value === "done";
+}
+
+function first<T>(value: T | T[] | null): T | null {
+  if (Array.isArray(value)) return value[0] ?? null;
+  return value;
+}
+
+export async function loadEpisode(episodeId: string): Promise<LoadedEpisode | null> {
+  let member: Awaited<ReturnType<typeof requireMember>>;
+  try {
+    member = await requireMember();
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "forbidden") {
+      redirect("/settings");
+    }
+    if (error instanceof ApiError && error.code === "unauthenticated") {
+      redirect("/sign-in");
+    }
+    throw error;
+  }
+
+  const supabase = await createClient();
+  const loaded = await supabase
+    .from("episodes")
+    .select(
+      "id, season_id, organization_id, position, title, resolution, raw_text, script, script_locked_at, status, seasons(id, project_id, organization_id, position, boundary)",
+    )
+    .eq("id", episodeId)
+    .maybeSingle();
+
+  if (loaded.error || !loaded.data) return null;
+
+  const row = loaded.data as {
+    id: string;
+    season_id: string;
+    organization_id: string;
+    position: number;
+    title: string;
+    resolution: string;
+    raw_text: string;
+    script: string;
+    script_locked_at: string | null;
+    status: string;
+    seasons:
+      | {
+          id: string;
+          project_id: string;
+          organization_id: string;
+          position: number;
+          boundary: string;
+        }
+      | Array<{
+          id: string;
+          project_id: string;
+          organization_id: string;
+          position: number;
+          boundary: string;
+        }>
+      | null;
+  };
+
+  if (row.organization_id !== member.organizationId || !isStatus(row.status)) {
+    return null;
+  }
+
+  const seasonRow = first(row.seasons);
+  if (
+    !seasonRow ||
+    seasonRow.id !== row.season_id ||
+    seasonRow.organization_id !== member.organizationId
+  ) {
+    return null;
+  }
+
+  return {
+    episode: {
+      id: row.id,
+      seasonId: row.season_id,
+      organizationId: row.organization_id,
+      position: row.position,
+      title: row.title,
+      resolution: row.resolution,
+      rawText: row.raw_text,
+      script: row.script,
+      scriptLockedAt: row.script_locked_at,
+      status: row.status,
+    },
+    season: {
+      id: seasonRow.id,
+      projectId: seasonRow.project_id,
+      organizationId: seasonRow.organization_id,
+      position: seasonRow.position,
+      boundary: seasonRow.boundary,
+    },
+  };
+}

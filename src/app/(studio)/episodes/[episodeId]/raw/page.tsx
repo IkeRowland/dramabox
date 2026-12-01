@@ -1,0 +1,34 @@
+import { Suspense } from "react";
+import { StudioShell } from "../../../../../components/studio/StudioShell";
+import { EpisodeNotFound } from "../episode-not-found";
+import { loadEpisode } from "../load-episode";
+
+export default function RawPage({
+  params,
+}: {
+  params: Promise<{ episodeId: string }>;
+}) {
+  return (
+    <Suspense fallback={<p className="px-6 py-16 text-sm">Loading episode…</p>}>
+      <RawStage params={params} />
+    </Suspense>
+  );
+}
+
+async function RawStage({
+  params,
+}: {
+  params: Promise<{ episodeId: string }>;
+}) {
+  const { episodeId } = await params;
+  const loaded = await loadEpisode(episodeId);
+  if (!loaded) return <EpisodeNotFound />;
+
+  return (
+    <StudioShell projectId={loaded.season.projectId} episode={loaded.episode} stagePath="/raw">
+      <p role="status" className="text-sm">
+        Raw content has no text yet.
+      </p>
+    </StudioShell>
+  );
+}
