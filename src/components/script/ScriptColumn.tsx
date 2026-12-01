@@ -1,34 +1,53 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
-import { SecondaryButton } from "../ui/SecondaryButton";
-import { ChevronRightIcon, RefreshIcon } from "../studio/icons";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { api } from "../../lib/api";
 import {
   characterCountLabel,
   columnPlaceholder,
   columnTitle,
+  rawAutosaveDelayMs,
   rawEmptyStatus,
+  rawSavedStateWord,
   rewriteAgainLabel,
   scriptActionDisabledSuffix,
   showRawEmptyStatus,
+  skipRewriteCopiedStatus,
+  skipRewriteEnabled,
   skipRewriteLabel,
+  type SavedStateWord,
   type ScriptColumnMode,
 } from "../../lib/script/column";
+import { ChevronRightIcon, RefreshIcon } from "../studio/icons";
+import { SecondaryButton } from "../ui/SecondaryButton";
 
-export function ScriptColumn({
-  mode,
-  text,
-  revision,
-  children,
-}: {
-  mode: ScriptColumnMode;
+type ScriptColumnBase = {
   text: string;
   revision: string;
   children?: ReactNode;
-}) {
+  notice?: string;
+};
+
+type ScriptColumnProps =
+  | (ScriptColumnBase & { mode: "raw"; episodeId: string })
+  | (ScriptColumnBase & { mode: "rewrite" });
+
+type SaveRawResponse = {
+  rawText: string;
+  script: string;
+};
+
+export function ScriptColumn(props: ScriptColumnProps) {
+  const episodeId = props.mode === "raw" ? props.episodeId : undefined;
   return (
-    <ScriptColumnEditor key={revision} mode={mode} text={text}>
-      {children}
+    <ScriptColumnEditor
+      key={props.revision}
+      mode={props.mode}
+      text={props.text}
+      episodeId={episodeId}
+      notice={props.notice}
+    >
+      {props.children}
     </ScriptColumnEditor>
   );
 }
@@ -36,16 +55,70 @@ export function ScriptColumn({
 function ScriptColumnEditor({
   mode,
   text,
+  episodeId,
+  notice = "",
   children,
 }: {
   mode: ScriptColumnMode;
   text: string;
+  episodeId?: string;
+  notice?: string;
   children?: ReactNode;
 }) {
   const titleId = useId();
+  const sending = useRef(false);
   const [draft, setDraft] = useState(text);
+  const [savedRaw, setSavedRaw] = useState(text);
+  const [inFlight, setInFlight] = useState(false);
+  const [statusLine, setStatusLine] = useState(notice);
   const title = columnTitle(mode);
-  const empty = mode === "raw" && showRawEmptyStatus(text);
+  const empty = mode === "raw" && showRawEmptyStatus(draft);
+  const savedState: SavedStateWord | null =
+    mode === "raw" ? rawSavedStateWord({ draft, savedRawText: savedRaw, inFlight }) : null;
+  const skipEnabled =
+    savedState !== null &&
+    typeof episodeId === "string" &&
+    episodeId.length > 0 &&
+    skipRewriteEnabled({ savedState, savedRawText: savedRaw });
+
+  const putScript = useCallback(
+    async (body: { rawText: string } | { skipRewrite: true }) => {
+      if (!episodeId || sending.current) return;
+      sending.current = true;
+      setInFlight(true);
+      try {
+        const result = await api<SaveRawResponse>(`/api/episodes/${episodeId}/script`, {
+          method: "PUT",
+          body: JSON.stringify(body),
+        });
+        if (typeof result?.rawText !== "string") {
+          setStatusLine("Check the text and try again.");
+          return;
+        }
+        setSavedRaw(result.rawText);
+        if ("skipRewrite" in body) {
+          setStatusLine(skipRewriteCopiedStatus);
+        }
+      } catch (error) {
+        setStatusLine(readApiErrorMessage(error));
+      } finally {
+        sending.current = false;
+        setInFlight(false);
+      }
+    },
+    [episodeId],
+  );
+
+  useEffect(() => {
+    if (mode !== "raw" || !episodeId) return;
+    if (inFlight || draft === savedRaw) return;
+
+    const timer = window.setTimeout(() => {
+      void putScript({ rawText: draft });
+    }, rawAutosaveDelayMs);
+
+    return () => window.clearTimeout(timer);
+  }, [mode, episodeId, draft, savedRaw, inFlight, putScript]);
 
   return (
     <section data-script-column={mode} aria-labelledby={titleId} className="flex min-h-0 flex-1 flex-col gap-4">
@@ -57,18 +130,35 @@ function ScriptColumnEditor({
           <p className="text-sm text-text-muted tabular-nums" data-character-count>
             {characterCountLabel(draft)}
           </p>
-          <DisabledRewriteButton label={skipRewriteLabel}>
+          {savedState ? (
+            <p className="text-sm text-text-muted" data-saved-state={savedState}>
+              {savedState}
+            </p>
+          ) : null}
+          <ScriptActionButton
+            action="skip-rewrite"
+            label={skipRewriteLabel}
+            enabled={skipEnabled}
+            onClick={() => {
+              void putScript({ skipRewrite: true });
+            }}
+          >
             <ChevronRightIcon />
-          </DisabledRewriteButton>
-          <DisabledRewriteButton label={rewriteAgainLabel}>
+          </ScriptActionButton>
+          <ScriptActionButton action="rewrite-again" label={rewriteAgainLabel} enabled={false}>
             <RefreshIcon />
-          </DisabledRewriteButton>
+          </ScriptActionButton>
         </div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden rounded-card border border-border bg-soft p-6">
         {empty ? (
           <p role="status" className="shrink-0 text-sm text-text">
             {rawEmptyStatus}
+          </p>
+        ) : null}
+        {statusLine ? (
+          <p role="status" className="shrink-0 text-sm text-text">
+            {statusLine}
           </p>
         ) : null}
         {children ? <div className="shrink-0">{children}</div> : null}
@@ -85,12 +175,48 @@ function ScriptColumnEditor({
   );
 }
 
-function DisabledRewriteButton({ label, children }: { label: string; children: ReactNode }) {
+function ScriptActionButton({
+  action,
+  label,
+  enabled,
+  onClick,
+  children,
+}: {
+  action: "skip-rewrite" | "rewrite-again";
+  label: string;
+  enabled: boolean;
+  onClick?: () => void;
+  children: ReactNode;
+}) {
+  if (!enabled) {
+    return (
+      <SecondaryButton
+        disabled
+        aria-disabled="true"
+        className="cursor-not-allowed"
+        data-script-action={action}
+      >
+        {children}
+        {label}
+        <span className="sr-only">{scriptActionDisabledSuffix}</span>
+      </SecondaryButton>
+    );
+  }
+
   return (
-    <SecondaryButton disabled aria-disabled="true" className="cursor-not-allowed">
+    <SecondaryButton data-script-action={action} onClick={onClick}>
       {children}
       {label}
-      <span className="sr-only">{scriptActionDisabledSuffix}</span>
     </SecondaryButton>
   );
+}
+
+function readApiErrorMessage(error: unknown): string {
+  if (typeof error === "object" && error !== null && "error" in error) {
+    const body = (error as { error?: { message?: unknown } }).error;
+    if (body && typeof body.message === "string" && body.message.trim() !== "") {
+      return body.message;
+    }
+  }
+  return "Check the text and try again.";
 }

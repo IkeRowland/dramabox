@@ -79,6 +79,18 @@ test("an empty draft marks raw as current and the later rows as blocked", () => 
   ]);
 });
 
+test("a drafted episode keeps asset production blocked until the script is locked", () => {
+  expect(drafted.scriptLockedAt).toBeNull();
+  expect(isStageBlocked("assets", drafted)).toBe(true);
+  expect(railRows("ep-1", "/assets", drafted).find((row) => row.id === "assets")?.marker).toBe(
+    "blocked",
+  );
+  expect(currentStageId(locked)).toBe("assets");
+  expect(railRows("ep-1", "/assets", locked).find((row) => row.id === "assets")?.marker).toBe(
+    "current",
+  );
+});
+
 test("raw text completes raw content and makes AI rewrite current", () => {
   const rows = railRows("ep-1", "/script", drafted);
   expect(rows.map((row) => row.marker)).toEqual([

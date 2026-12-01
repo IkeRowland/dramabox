@@ -27,7 +27,12 @@ async function RawStage({
 
   return (
     <StudioShell projectId={loaded.season.projectId} episode={loaded.episode} stagePath="/raw">
-      <ScriptColumn mode="raw" text={loaded.episode.rawText} revision={crypto.randomUUID()} />
+      <ScriptColumn
+        mode="raw"
+        text={loaded.episode.rawText}
+        revision={crypto.randomUUID()}
+        episodeId={loaded.episode.id}
+      />
     </StudioShell>
   );
 }

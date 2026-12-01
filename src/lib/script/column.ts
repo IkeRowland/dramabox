@@ -37,3 +37,26 @@ export function showRawEmptyStatus(text: string): boolean {
 export function scriptActionDisabledName(label: string): string {
   return `${label}${scriptActionDisabledSuffix}`;
 }
+
+export const rawAutosaveDelayMs = 800;
+
+export const skipRewriteCopiedStatus = "Raw text was copied into the script.";
+
+export type SavedStateWord = "Saving" | "Saved" | "Unsaved";
+
+export function rawSavedStateWord(input: {
+  draft: string;
+  savedRawText: string;
+  inFlight: boolean;
+}): SavedStateWord {
+  if (input.inFlight) return "Saving";
+  if (input.draft === input.savedRawText) return "Saved";
+  return "Unsaved";
+}
+
+export function skipRewriteEnabled(input: {
+  savedState: SavedStateWord;
+  savedRawText: string;
+}): boolean {
+  return input.savedState === "Saved" && input.savedRawText.trim() !== "";
+}

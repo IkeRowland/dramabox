@@ -8,12 +8,16 @@ import {
   characterCountLabel,
   columnPlaceholder,
   columnTitle,
+  rawAutosaveDelayMs,
   rawEmptyStatus,
   rawPlaceholder,
+  rawSavedStateWord,
   rewriteEmptySentence,
   scriptActionDisabledName,
   scriptActionDisabledSuffix,
   showRawEmptyStatus,
+  skipRewriteCopiedStatus,
+  skipRewriteEnabled,
 } from "../../../src/lib/script/column";
 import { stageBlocks } from "../../../src/components/studio/stage-blocks";
 
@@ -39,6 +43,74 @@ test("character count follows the text in the well", () => {
   expect(showRawEmptyStatus("Scene 1")).toBe(false);
 });
 
+test("raw autosave uses the saved-state words and an 800ms delay", () => {
+  expect(rawAutosaveDelayMs).toBe(800);
+  expect(rawSavedStateWord({ draft: "Hello", savedRawText: "Hello", inFlight: true })).toBe("Saving");
+  expect(rawSavedStateWord({ draft: "Hello", savedRawText: "Hello", inFlight: false })).toBe("Saved");
+  expect(rawSavedStateWord({ draft: "Hello!", savedRawText: "Hello", inFlight: false })).toBe(
+    "Unsaved",
+  );
+  expect(skipRewriteEnabled({ savedState: "Saving", savedRawText: "Hello" })).toBe(false);
+  expect(skipRewriteEnabled({ savedState: "Unsaved", savedRawText: "Hello" })).toBe(false);
+  expect(skipRewriteEnabled({ savedState: "Saved", savedRawText: "Hello" })).toBe(true);
+  expect(skipRewriteEnabled({ savedState: "Saved", savedRawText: "" })).toBe(false);
+  expect(skipRewriteEnabled({ savedState: "Saved", savedRawText: "   " })).toBe(false);
+  expect(skipRewriteCopiedStatus).toBe("Raw text was copied into the script.");
+});
+
+function buttonMarkup(html: string, action: string): string {
+  const matched = html.match(
+    new RegExp(`<button\\b(?=[^>]*data-script-action="${action}")[^>]*>[\\s\\S]*?</button>`),
+  );
+  return matched?.[0] ?? "";
+}
+
+function withoutClass(tag: string): string {
+  return tag.replace(/\sclass="[^"]*"/g, "");
+}
+
+test("skip rewrite is enabled only for saved non-blank raw text and shows the copied sentence", () => {
+  const saved = renderToStaticMarkup(
+    createElement(ScriptColumn, {
+      mode: "raw",
+      text: "Hello draft",
+      revision: "saved",
+      episodeId: "episode-1",
+      notice: skipRewriteCopiedStatus,
+    }),
+  );
+  const skip = buttonMarkup(saved, "skip-rewrite");
+  const again = buttonMarkup(saved, "rewrite-again");
+  expect(saved).toContain(skipRewriteCopiedStatus);
+  expect(saved).toContain('role="status"');
+  expect(saved).toContain('data-saved-state="Saved"');
+  expect(withoutClass(skip)).not.toContain("disabled");
+  expect(skip).not.toContain(scriptActionDisabledSuffix);
+  expect(withoutClass(again)).toContain("disabled");
+  expect(again).toContain(scriptActionDisabledSuffix);
+
+  const quiet = renderToStaticMarkup(
+    createElement(ScriptColumn, {
+      mode: "raw",
+      text: "Hello draft",
+      revision: "quiet",
+      episodeId: "episode-1",
+    }),
+  );
+  expect(quiet).not.toContain(skipRewriteCopiedStatus);
+
+  const blank = renderToStaticMarkup(
+    createElement(ScriptColumn, {
+      mode: "raw",
+      text: "   ",
+      revision: "blank",
+      episodeId: "episode-1",
+    }),
+  );
+  expect(withoutClass(buttonMarkup(blank, "skip-rewrite"))).toContain("disabled");
+  expect(blank).toContain('data-saved-state="Saved"');
+});
+
 test("disabled rewrite actions keep a reason in the accessible name", () => {
   expect(scriptActionDisabledName("Skip rewrite")).toBe(
     `Skip rewrite${scriptActionDisabledSuffix}`,
@@ -48,7 +120,12 @@ test("disabled rewrite actions keep a reason in the accessible name", () => {
 
 test("raw column shows stored text, the count, and disabled rewrite actions", () => {
   const html = renderToStaticMarkup(
-    createElement(ScriptColumn, { mode: "raw", text: "Hello draft", revision: "stored" }),
+    createElement(ScriptColumn, {
+      mode: "raw",
+      text: "Hello draft",
+      revision: "stored",
+      episodeId: "episode-1",
+    }),
   );
   expect(html).toContain("Raw content");
   expect(html).toContain("Hello draft");
@@ -63,7 +140,12 @@ test("raw column shows stored text, the count, and disabled rewrite actions", ()
 
 test("empty raw keeps the placeholder and the empty status", () => {
   const html = renderToStaticMarkup(
-    createElement(ScriptColumn, { mode: "raw", text: "", revision: "empty" }),
+    createElement(ScriptColumn, {
+      mode: "raw",
+      text: "",
+      revision: "empty",
+      episodeId: "episode-1",
+    }),
   );
   expect(html).toContain(rawPlaceholder);
   expect(html).toContain(rawEmptyStatus);
