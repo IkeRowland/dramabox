@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { ScriptColumn } from "../../../../../components/script/ScriptColumn";
 import { StudioShell } from "../../../../../components/studio/StudioShell";
 import { EpisodeNotFound } from "../episode-not-found";
 import { loadEpisode } from "../load-episode";
@@ -26,9 +27,7 @@ async function RawStage({
 
   return (
     <StudioShell projectId={loaded.season.projectId} episode={loaded.episode} stagePath="/raw">
-      <p role="status" className="text-sm">
-        Raw content has no text yet.
-      </p>
+      <ScriptColumn mode="raw" text={loaded.episode.rawText} revision={crypto.randomUUID()} />
     </StudioShell>
   );
 }

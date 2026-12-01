@@ -1,9 +1,11 @@
 import { Suspense } from "react";
+import { ScriptColumn } from "../../../../../components/script/ScriptColumn";
 import { BlockedRow } from "../../../../../components/studio/BlockedRow";
 import { StudioShell } from "../../../../../components/studio/StudioShell";
 import { stageBlocks } from "../../../../../components/studio/stage-blocks";
 import { EpisodeNotFound } from "../episode-not-found";
 import { loadEpisode } from "../load-episode";
+import { isStageBlocked } from "../../../../../lib/studio/frame";
 
 export default function ScriptPage({
   params,
@@ -26,18 +28,24 @@ async function ScriptStage({
   const loaded = await loadEpisode(episodeId);
   if (!loaded) return <EpisodeNotFound />;
 
+  const episode = loaded.episode;
+  const blocked = isStageBlocked("script", {
+    rawText: episode.rawText,
+    scriptLockedAt: episode.scriptLockedAt,
+    status: episode.status,
+  });
   const block = stageBlocks.rewrite;
   return (
-    <StudioShell
-      projectId={loaded.season.projectId}
-      episode={loaded.episode}
-      stagePath="/script"
-    >
-      <BlockedRow
-        reason={block.reason}
-        href={`/episodes/${loaded.episode.id}${block.path}`}
-        linkLabel={block.linkLabel}
-      />
+    <StudioShell projectId={loaded.season.projectId} episode={episode} stagePath="/script">
+      <ScriptColumn mode="rewrite" text={episode.script} revision={crypto.randomUUID()}>
+        {blocked ? (
+          <BlockedRow
+            reason={block.reason}
+            href={`/episodes/${episode.id}${block.path}`}
+            linkLabel={block.linkLabel}
+          />
+        ) : null}
+      </ScriptColumn>
     </StudioShell>
   );
 }

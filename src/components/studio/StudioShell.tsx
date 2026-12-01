@@ -214,7 +214,7 @@ export async function StudioShell({
           scriptLockedAt={episode.scriptLockedAt}
           status={episode.status}
         />
-        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto px-6 py-6">{children}</main>
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto p-5">{children}</main>
       </div>
     </div>
   );
