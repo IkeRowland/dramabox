@@ -160,6 +160,26 @@ export function VideoIcon() {
   );
 }
 
+export function UploadIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M8 10.5V3.5M8 3.5 5.25 6.25M8 3.5l2.75 2.75"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M3.25 10.5v1.25A1.25 1.25 0 0 0 4.5 13h7a1.25 1.25 0 0 0 1.25-1.25V10.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 export function ExportIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">

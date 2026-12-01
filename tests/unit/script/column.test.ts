@@ -19,6 +19,7 @@ import {
   skipRewriteCopiedStatus,
   skipRewriteEnabled,
 } from "../../../src/lib/script/column";
+import { uploadHelp, uploadLabel } from "../../../src/lib/script/upload";
 import { stageBlocks } from "../../../src/components/studio/stage-blocks";
 
 test("script column copy matches the script surfaces", () => {
@@ -26,7 +27,7 @@ test("script column copy matches the script surfaces", () => {
   expect(columnTitle("rewrite")).toBe("AI rewrite");
   expect(columnPlaceholder("raw")).toBe(rawPlaceholder);
   expect(columnPlaceholder("rewrite")).toBe(rewriteEmptySentence);
-  expect(rawPlaceholder).toBe("Paste a novel, an outline, or shot notes.");
+  expect(rawPlaceholder).toBe("Paste or upload a novel, an outline, or shot notes.");
   expect(rewriteEmptySentence).toBe("The rewrite turns this draft into a shooting script.");
   expect(rawEmptyStatus).toBe("Raw content has no text yet.");
 });
@@ -132,6 +133,12 @@ test("raw column shows stored text, the count, and disabled rewrite actions", ()
   expect(html).toContain("11 characters");
   expect(html).toContain("Skip rewrite");
   expect(html).toContain("Rewrite again");
+  expect(html).toContain(uploadLabel);
+  expect(html).toContain(uploadHelp);
+  expect(html).toContain('data-script-action="upload"');
+  expect(html).toContain('type="file"');
+  expect(html).toContain(".pdf");
+  expect(html).toContain(".epub");
   expect(html).toContain(scriptActionDisabledSuffix.trim());
   expect(html).toContain("disabled");
   expect(html).not.toContain(rawEmptyStatus);
@@ -168,6 +175,7 @@ test("blocked rewrite keeps the column, the empty sentence, and the link back", 
   expect(html).toContain("Skip rewrite");
   expect(html).toContain("disabled");
   expect(html).not.toContain(rawEmptyStatus);
+  expect(html).not.toContain('data-script-action="upload"');
 });
 
 test("rewrite shows an existing script and does not invent a block", () => {

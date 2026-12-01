@@ -1,13 +1,17 @@
 export const rawTitle = "Raw content";
 export const rewriteTitle = "AI rewrite";
 
-export const rawPlaceholder = "Paste a novel, an outline, or shot notes.";
+export const rawPlaceholder = "Paste or upload a novel, an outline, or shot notes.";
 export const rewriteEmptySentence = "The rewrite turns this draft into a shooting script.";
 
 export const rawEmptyStatus = "Raw content has no text yet.";
 
 export const skipRewriteLabel = "Skip rewrite";
 export const rewriteAgainLabel = "Rewrite again";
+export const startRewriteLabel = "Start Rewrite";
+export const rewriteRunningStatus = "Rewrite is running.";
+export const rewriteRecoverStatus = "Recover the rewrite before starting another.";
+export const recoverRewriteLabel = "Recover";
 
 export const scriptActionDisabledSuffix = " is unavailable until a rewrite can run.";
 

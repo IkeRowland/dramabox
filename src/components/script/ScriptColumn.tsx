@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { api } from "../../lib/api";
 import {
   characterCountLabel,
@@ -18,7 +18,13 @@ import {
   type SavedStateWord,
   type ScriptColumnMode,
 } from "../../lib/script/column";
-import { ChevronRightIcon, RefreshIcon } from "../studio/icons";
+import {
+  rawUploadAccept,
+  readRawUpload,
+  uploadHelp,
+  uploadLabel,
+} from "../../lib/script/upload";
+import { ChevronRightIcon, RefreshIcon, UploadIcon } from "../studio/icons";
 import { SecondaryButton } from "../ui/SecondaryButton";
 
 type ScriptColumnBase = {
@@ -67,6 +73,7 @@ function ScriptColumnEditor({
 }) {
   const titleId = useId();
   const sending = useRef(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(text);
   const [savedRaw, setSavedRaw] = useState(text);
   const [inFlight, setInFlight] = useState(false);
@@ -120,6 +127,19 @@ function ScriptColumnEditor({
     return () => window.clearTimeout(timer);
   }, [mode, episodeId, draft, savedRaw, inFlight, putScript]);
 
+  async function onUpload(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    const result = await readRawUpload(file.name, new Uint8Array(await file.arrayBuffer()));
+    if ("error" in result) {
+      setStatusLine(result.error);
+      return;
+    }
+    setStatusLine("");
+    setDraft(result.text);
+  }
+
   return (
     <section data-script-column={mode} aria-labelledby={titleId} className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="flex shrink-0 items-center justify-between gap-4">
@@ -127,6 +147,29 @@ function ScriptColumnEditor({
           {title}
         </h1>
         <div className="flex shrink-0 items-center gap-2">
+          {mode === "raw" ? (
+            <>
+              <SecondaryButton
+                data-script-action="upload"
+                aria-label={uploadHelp}
+                onClick={() => fileInput.current?.click()}
+              >
+                <UploadIcon />
+                {uploadLabel}
+              </SecondaryButton>
+              <input
+                ref={fileInput}
+                type="file"
+                accept={rawUploadAccept}
+                className="sr-only"
+                tabIndex={-1}
+                aria-hidden="true"
+                onChange={(event) => {
+                  void onUpload(event);
+                }}
+              />
+            </>
+          ) : null}
           <p className="text-sm text-text-muted tabular-nums" data-character-count>
             {characterCountLabel(draft)}
           </p>
