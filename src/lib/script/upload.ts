@@ -265,7 +265,9 @@ async function inflateEntry(
   const data = bytes.subarray(start, start + compressedSize);
   if (method === 0) return new TextDecoder("utf-8").decode(data);
   if (method !== 8 || typeof DecompressionStream === "undefined") return null;
-  const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  const payload = new ArrayBuffer(data.byteLength);
+  new Uint8Array(payload).set(data);
+  const stream = new Blob([payload]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
   const inflated = new Uint8Array(await new Response(stream).arrayBuffer());
   return new TextDecoder("utf-8").decode(inflated);
 }

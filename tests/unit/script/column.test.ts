@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { ScriptColumn } from "../../../src/components/script/ScriptColumn";
 import {
   characterCount,
@@ -13,14 +13,25 @@ import {
   rawPlaceholder,
   rawSavedStateWord,
   rewriteEmptySentence,
+  rewriteRunningStatus,
   scriptActionDisabledName,
   scriptActionDisabledSuffix,
   showRawEmptyStatus,
   skipRewriteCopiedStatus,
   skipRewriteEnabled,
+  startRewriteLabel,
 } from "../../../src/lib/script/column";
 import { uploadHelp, uploadLabel } from "../../../src/lib/script/upload";
 import { stageBlocks } from "../../../src/components/studio/stage-blocks";
+import { jobPollIntervalMs } from "../../../src/lib/studio/frame";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    refresh() {
+      return undefined;
+    },
+  }),
+}));
 
 test("script column copy matches the script surfaces", () => {
   expect(columnTitle("raw")).toBe("Raw content");
@@ -164,7 +175,7 @@ test("blocked rewrite keeps the column, the empty sentence, and the link back", 
   const html = renderToStaticMarkup(
     createElement(
       ScriptColumn,
-      { mode: "rewrite", text: "", revision: "blocked" },
+      { mode: "rewrite", text: "", revision: "blocked", episodeId: "episode-1", rewritePhase: "blocked" },
       createElement("a", { href: "/episodes/ep/raw" }, stageBlocks.rewrite.linkLabel),
     ),
   );
@@ -180,7 +191,13 @@ test("blocked rewrite keeps the column, the empty sentence, and the link back", 
 
 test("rewrite shows an existing script and does not invent a block", () => {
   const html = renderToStaticMarkup(
-    createElement(ScriptColumn, { mode: "rewrite", text: "INT. ROOM", revision: "script" }),
+    createElement(ScriptColumn, {
+      mode: "rewrite",
+      text: "INT. ROOM",
+      revision: "script",
+      episodeId: "episode-1",
+      rewritePhase: "finished",
+    }),
   );
   expect(html).toContain("INT. ROOM");
   expect(html).toContain("9 characters");
@@ -209,4 +226,47 @@ test("script routes paint the column and do not write the episode", () => {
     expect(source).not.toMatch(/banned/i);
     expect(source).not.toContain("supabase");
   }
+});
+
+test("rewrite phases show one running sentence, Start Rewrite, or Recover", () => {
+  const running = renderToStaticMarkup(
+    createElement(ScriptColumn, {
+      mode: "rewrite",
+      text: "INT. ROOM",
+      revision: "running",
+      episodeId: "episode-1",
+      rewritePhase: "running",
+    }),
+  );
+  expect(running).toContain(rewriteRunningStatus);
+  expect(running).not.toContain(startRewriteLabel);
+  expect(buttonMarkup(running, "rewrite-again")).toContain("disabled");
+
+  const start = renderToStaticMarkup(
+    createElement(ScriptColumn, {
+      mode: "rewrite",
+      text: "INT. ROOM",
+      revision: "start",
+      episodeId: "episode-1",
+      rewritePhase: "start",
+    }),
+  );
+  expect(start).toContain(startRewriteLabel);
+  const again = buttonMarkup(start, "rewrite-again");
+  expect(again).toContain("Rewrite again");
+  expect(withoutClass(again)).toContain("disabled");
+
+  const recover = renderToStaticMarkup(
+    createElement(ScriptColumn, {
+      mode: "rewrite",
+      text: "INT. ROOM",
+      revision: "recover",
+      episodeId: "episode-1",
+      rewritePhase: "recover",
+      recoverJobId: "job-1",
+    }),
+  );
+  expect(recover).toContain("Recover");
+  expect(recover).not.toContain(startRewriteLabel);
+  expect(jobPollIntervalMs).toBe(3000);
 });
