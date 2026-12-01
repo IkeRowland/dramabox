@@ -1,0 +1,90 @@
+import { readFileSync } from "node:fs";
+import { expect, test } from "vitest";
+import {
+  isSettingsSectionId,
+  settingsGroupLabel,
+  settingsSection,
+  settingsSections,
+} from "../../../src/lib/settings/chrome";
+
+const page = readFileSync("src/app/(studio)/(chrome)/settings/page.tsx", "utf8");
+const chrome = readFileSync("src/components/settings/SettingsChrome.tsx", "utf8");
+const actions = readFileSync("src/app/(studio)/(chrome)/settings/actions.ts", "utf8");
+
+test("the settings nav is Studio and the four sections", () => {
+  expect(settingsGroupLabel).toBe("Studio");
+  expect(settingsSections.map((section) => section.label)).toEqual([
+    "Members",
+    "General",
+    "Visual styles",
+    "Banned words",
+  ]);
+  expect(settingsSections.map((section) => section.id)).toEqual([
+    "members",
+    "general",
+    "visual-styles",
+    "banned-words",
+  ]);
+  expect(isSettingsSectionId("members")).toBe(true);
+  expect(isSettingsSectionId("updates")).toBe(false);
+  expect(settingsSection("general").description).toBe("Light, dark, or system.");
+});
+
+test("the settings frame is a 220px nav and an 880px stack of raised cards", () => {
+  expect(chrome).toContain("w-[220px]");
+  expect(chrome).toContain("p-4");
+  expect(chrome).toContain("max-w-[880px]");
+  expect(chrome).toContain("gap-4");
+  expect(chrome).toContain("p-6");
+  expect(chrome).toContain("rounded-card");
+  expect(chrome).toContain("bg-raised");
+  expect(chrome).toContain("rounded-control");
+  expect(chrome).toContain("text-accent");
+  expect(chrome).toContain("settingsGroupLabel");
+  expect(chrome).toContain("scrollTo");
+  expect(chrome).toContain('aria-label="Settings"');
+  expect(page).toContain("<SettingsChrome>");
+  expect(page).toContain('id={membersSection.id}');
+  expect(page).toContain('id={generalSection.id}');
+  expect(page).toContain('id={stylesSection.id}');
+  expect(page).toContain('id={wordsSection.id}');
+  expect(page).toContain('settingsSection("members")');
+  expect(page).toContain('settingsSection("general")');
+  expect(page).toContain('settingsSection("visual-styles")');
+  expect(page).toContain('settingsSection("banned-words")');
+  expect(page).not.toContain("AI services");
+  expect(page).not.toContain("base URL");
+  expect(page).not.toContain("storage path");
+  expect(page).not.toContain("updater");
+  expect(page).not.toContain("provider key");
+  expect(chrome).not.toContain("huobao");
+  expect(page).not.toContain("huobao");
+});
+
+test("the shipped forms stay on the cards and still save through the existing functions", () => {
+  expect(page).toContain("<ThemeForm theme={theme} />");
+  expect(page).toContain("Concurrency cap {organization.concurrency_cap}");
+  expect(page).toContain("{isOwner ? (");
+  expect(page).toContain("<InviteMemberForm />");
+  expect(page).toContain('isOwner && member.role === "member"');
+  expect(page).toContain("<RemoveMemberForm userId={member.userId} />");
+  expect(page).toContain("<EditVisualStyleForm");
+  expect(page).toContain("<MoveVisualStyleForm");
+  expect(page).toContain("<RetireVisualStyleForm");
+  expect(page).toContain("{isOwner ? <AddVisualStyleForm /> : null}");
+  expect(page).toContain("{isOwner ? <RemoveBannedWordForm wordId={entry.id} /> : null}");
+  expect(page).toContain("{isOwner ? <AddBannedWordForm /> : null}");
+  expect(page).toContain("memberships.length === 0");
+  expect(page).toContain("showNav={false}");
+  expect(page).toContain("<CreateOrganizationForm />");
+  expect(page).not.toContain('.from("episodes")');
+  expect(actions).toContain('supabase.rpc("set_member_theme"');
+  expect(actions).toContain('supabase.rpc("add_visual_style"');
+  expect(actions).toContain('supabase.rpc("update_visual_style"');
+  expect(actions).toContain('supabase.rpc("move_visual_style"');
+  expect(actions).toContain('supabase.rpc("retire_visual_style"');
+  expect(actions).toContain('supabase.rpc("add_banned_word"');
+  expect(actions).toContain('supabase.rpc("remove_banned_word"');
+  expect(actions).not.toContain("raw_text");
+  expect(actions).not.toContain("episodes");
+});

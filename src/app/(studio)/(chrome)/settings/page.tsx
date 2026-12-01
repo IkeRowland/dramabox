@@ -1,8 +1,10 @@
-import { Suspense, type ReactNode } from "react";
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
+import { SettingsCard, SettingsChrome } from "../../../../components/settings/SettingsChrome";
 import type { BannedWord } from "../../../../lib/domain/banned-word";
 import type { MemberRole, ThemeChoice } from "../../../../lib/domain/organization";
 import type { VisualStyle } from "../../../../lib/domain/project";
+import { settingsSection } from "../../../../lib/settings/chrome";
 import { isThemeChoice } from "../../../../lib/settings/theme";
 import { createClient } from "../../../../lib/supabase/server";
 import { AddBannedWordForm } from "./add-banned-word-form";
@@ -28,7 +30,13 @@ function isMemberRole(role: string): role is MemberRole {
 
 export default function SettingsPage() {
   return (
-    <Suspense fallback={<p className="px-6 py-16 text-sm">Loading settings…</p>}>
+    <Suspense
+      fallback={
+        <SettingsChrome>
+          <p className="text-sm text-text-muted">Loading settings…</p>
+        </SettingsChrome>
+      }
+    >
       <SettingsContent />
     </Suspense>
   );
@@ -46,11 +54,11 @@ async function SettingsContent() {
 
   if (membershipError) {
     return (
-      <SettingsShell>
-        <p role="alert" className="text-sm">
+      <SettingsChrome showNav={false}>
+        <p role="alert" className="text-sm text-text">
           Your membership could not be loaded.
         </p>
-      </SettingsShell>
+      </SettingsChrome>
     );
   }
 
@@ -63,48 +71,45 @@ async function SettingsContent() {
 
   if (memberships.length === 0) {
     return (
-      <SettingsShell>
-        <section className="flex flex-col gap-4">
-          <div className="flex flex-col gap-2">
-            <h2 className="text-lg font-medium">Create an organization</h2>
-            <p className="text-sm text-zinc-600 dark:text-zinc-400">
-              You are not in an organization yet. Create one to become its owner.
-            </p>
-          </div>
+      <SettingsChrome showNav={false}>
+        <SettingsCard
+          title="Create an organization"
+          description="You are not in an organization yet. Create one to become its owner."
+        >
           <CreateOrganizationForm />
-        </section>
-      </SettingsShell>
+        </SettingsCard>
+      </SettingsChrome>
     );
   }
 
   if (memberships.length > 1) {
     return (
-      <SettingsShell>
-        <p role="alert" className="text-sm">
+      <SettingsChrome showNav={false}>
+        <p role="alert" className="text-sm text-text">
           You cannot open members for this account.
         </p>
-      </SettingsShell>
+      </SettingsChrome>
     );
   }
 
   const membership = memberships[0];
   if (!isMemberRole(membership.role)) {
     return (
-      <SettingsShell>
-        <p role="alert" className="text-sm">
+      <SettingsChrome showNav={false}>
+        <p role="alert" className="text-sm text-text">
           Your role is not recognized.
         </p>
-      </SettingsShell>
+      </SettingsChrome>
     );
   }
 
   if (!isThemeChoice(membership.theme)) {
     return (
-      <SettingsShell>
-        <p role="alert" className="text-sm">
+      <SettingsChrome showNav={false}>
+        <p role="alert" className="text-sm text-text">
           Your membership could not be loaded.
         </p>
-      </SettingsShell>
+      </SettingsChrome>
     );
   }
 
@@ -118,11 +123,11 @@ async function SettingsContent() {
 
   if (organizationError || !organization) {
     return (
-      <SettingsShell>
-        <p role="alert" className="text-sm">
+      <SettingsChrome showNav={false}>
+        <p role="alert" className="text-sm text-text">
           This organization could not be loaded.
         </p>
-      </SettingsShell>
+      </SettingsChrome>
     );
   }
 
@@ -206,81 +211,81 @@ async function SettingsContent() {
   });
 
   const isOwner = membership.role === "owner";
+  const membersSection = settingsSection("members");
+  const generalSection = settingsSection("general");
+  const stylesSection = settingsSection("visual-styles");
+  const wordsSection = settingsSection("banned-words");
 
   return (
-    <SettingsShell>
-      <section className="flex flex-col gap-2">
-        <h2 className="text-lg font-medium">{organization.name}</h2>
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          Your role is {membership.role}.
-        </p>
-        <p className="text-sm">Concurrency cap {organization.concurrency_cap}</p>
-      </section>
-
-      <section className="flex flex-col gap-4">
-        <div className="flex flex-col gap-2">
-          <h2 className="text-lg font-medium">People</h2>
-          <p className="text-sm text-zinc-600 dark:text-zinc-400">
-            Share one studio with your organization.
-          </p>
+    <SettingsChrome>
+      <SettingsCard
+        id={membersSection.id}
+        title={membersSection.title}
+        description={membersSection.description}
+      >
+        <div className="flex flex-col gap-1">
+          <p className="text-sm font-medium text-text">{organization.name}</p>
+          <p className="text-sm text-text-muted">Your role is {membership.role}.</p>
+          <p className="text-sm text-text">Concurrency cap {organization.concurrency_cap}</p>
         </div>
-        {listed.error ? (
-          <p role="alert" className="text-sm">
-            The member list could not be loaded.
-          </p>
-        ) : (
-          <ul className="flex flex-col gap-3">
-            {members.map((member) => (
-              <li
-                key={member.userId}
-                className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 py-3 dark:border-zinc-800"
-              >
-                <span className="text-sm">
-                  {member.email}{" "}
-                  <span className="text-zinc-600 dark:text-zinc-400">
-                    ({member.role})
+        <div className="flex flex-col gap-2">
+          <h3 className="text-sm font-medium text-text">People</h3>
+          {listed.error ? (
+            <p role="alert" className="text-sm text-text">
+              The member list could not be loaded.
+            </p>
+          ) : (
+            <ul className="flex flex-col">
+              {members.map((member) => (
+                <li
+                  key={member.userId}
+                  className="flex flex-wrap items-center justify-between gap-3 border-b border-border py-3"
+                >
+                  <span className="text-sm text-text">
+                    {member.email} <span className="text-text-muted">({member.role})</span>
                   </span>
-                </span>
-                {isOwner && member.role === "member" ? (
-                  <RemoveMemberForm userId={member.userId} />
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
+                  {isOwner && member.role === "member" ? (
+                    <RemoveMemberForm userId={member.userId} />
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
         {isOwner ? (
           <div className="flex flex-col gap-2">
-            <h3 className="text-sm font-medium">Invite a member</h3>
+            <h3 className="text-sm font-medium text-text">Invite a member</h3>
             <InviteMemberForm />
           </div>
         ) : null}
-      </section>
+      </SettingsCard>
 
-      <section className="flex flex-col gap-4">
-        <h2 className="text-lg font-medium">Theme</h2>
+      <SettingsCard
+        id={generalSection.id}
+        title={generalSection.title}
+        description={generalSection.description}
+      >
         <ThemeForm theme={theme} />
-      </section>
+      </SettingsCard>
 
-      <section className="flex flex-col gap-4">
-        <h2 className="text-lg font-medium">Visual styles</h2>
+      <SettingsCard
+        id={stylesSection.id}
+        title={stylesSection.title}
+        description={stylesSection.description}
+      >
         {stylesResult.error ? (
-          <p role="alert" className="text-sm">
+          <p role="alert" className="text-sm text-text">
             Visual styles could not be loaded.
           </p>
         ) : styles.length === 0 ? (
-          <p className="text-sm">No visual styles yet.</p>
+          <p className="text-sm text-text-muted">No visual styles yet.</p>
         ) : (
           <ul className="flex flex-col gap-6">
             {activeStyles.map((style) => (
-              <li
-                key={style.id}
-                className="flex flex-col gap-3 border-b border-zinc-200 pb-4 dark:border-zinc-800"
-              >
+              <li key={style.id} className="flex flex-col gap-3 border-b border-border pb-4">
                 <div className="flex flex-col gap-1">
-                  <p className="text-sm font-medium">{style.name}</p>
-                  <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                    {style.promptFragment}
-                  </p>
+                  <p className="text-sm font-medium text-text">{style.name}</p>
+                  <p className="text-sm text-text-muted">{style.promptFragment}</p>
                 </div>
                 {isOwner ? (
                   <div className="flex flex-col gap-3">
@@ -299,39 +304,37 @@ async function SettingsContent() {
               </li>
             ))}
             {retiredStyles.map((style) => (
-              <li
-                key={style.id}
-                className="flex flex-col gap-1 border-b border-zinc-200 pb-4 dark:border-zinc-800"
-              >
-                <p className="text-sm font-medium">{style.name}</p>
-                <p className="text-sm">Retired</p>
+              <li key={style.id} className="flex flex-col gap-1 border-b border-border pb-4">
+                <p className="text-sm font-medium text-text">{style.name}</p>
+                <p className="text-sm text-text-muted">Retired</p>
               </li>
             ))}
           </ul>
         )}
         {isOwner ? <AddVisualStyleForm /> : null}
-      </section>
+      </SettingsCard>
 
-      <section className="flex flex-col gap-4">
-        <h2 className="text-lg font-medium">Banned words</h2>
+      <SettingsCard
+        id={wordsSection.id}
+        title={wordsSection.title}
+        description={wordsSection.description}
+      >
         {wordsResult.error ? (
-          <p role="alert" className="text-sm">
+          <p role="alert" className="text-sm text-text">
             Banned words could not be loaded.
           </p>
         ) : bannedWords.length === 0 ? (
-          <p className="text-sm">No banned words yet.</p>
+          <p className="text-sm text-text-muted">No banned words yet.</p>
         ) : (
-          <ul className="flex flex-col gap-3">
+          <ul className="flex flex-col">
             {bannedWords.map((entry) => (
               <li
                 key={entry.id}
-                className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 py-3 dark:border-zinc-800"
+                className="flex flex-wrap items-center justify-between gap-3 border-b border-border py-3"
               >
-                <span className="text-sm">
+                <span className="text-sm text-text">
                   {entry.word}{" "}
-                  <span className="text-zinc-600 dark:text-zinc-400">
-                    {entry.replacement ?? "No replacement"}
-                  </span>
+                  <span className="text-text-muted">{entry.replacement ?? "No replacement"}</span>
                 </span>
                 {isOwner ? <RemoveBannedWordForm wordId={entry.id} /> : null}
               </li>
@@ -339,16 +342,7 @@ async function SettingsContent() {
           </ul>
         )}
         {isOwner ? <AddBannedWordForm /> : null}
-      </section>
-    </SettingsShell>
-  );
-}
-
-function SettingsShell({ children }: { children: ReactNode }) {
-  return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-6 py-16">
-      <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-      {children}
-    </main>
+      </SettingsCard>
+    </SettingsChrome>
   );
 }

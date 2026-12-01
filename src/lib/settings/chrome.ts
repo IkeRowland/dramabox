@@ -1,0 +1,42 @@
+export const settingsGroupLabel = "Studio";
+
+export const settingsSections = [
+  {
+    id: "members",
+    label: "Members",
+    title: "Members",
+    description: "Organization, role, people, and the concurrency cap.",
+  },
+  {
+    id: "general",
+    label: "General",
+    title: "General",
+    description: "Light, dark, or system.",
+  },
+  {
+    id: "visual-styles",
+    label: "Visual styles",
+    title: "Visual styles",
+    description: "Add, edit, reorder, and retire.",
+  },
+  {
+    id: "banned-words",
+    label: "Banned words",
+    title: "Banned words",
+    description: "Add and remove.",
+  },
+] as const;
+
+export type SettingsSectionId = (typeof settingsSections)[number]["id"];
+
+export function isSettingsSectionId(value: string): value is SettingsSectionId {
+  return settingsSections.some((section) => section.id === value);
+}
+
+export function settingsSection(id: SettingsSectionId) {
+  const section = settingsSections.find((item) => item.id === id);
+  if (!section) {
+    throw new Error(`Unknown settings section: ${id}`);
+  }
+  return section;
+}
