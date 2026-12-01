@@ -14,7 +14,7 @@ export type AuthActionState = {
   message: string;
 } | null;
 
-const signedInProjectPath = "/projects/demo";
+const signedInProjectPath = "/projects";
 
 function validationMessage(error: z.ZodError): string {
   if (error.issues.some((issue) => issue.code === "unrecognized_keys")) {
