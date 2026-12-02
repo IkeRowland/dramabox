@@ -1,14 +1,28 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { pillFace } from "../../lib/models/rules";
 import { modelMenuRows } from "../../lib/studio/frame";
 import { ChevronDownIcon } from "./icons";
 
-export function ModelPill({ kind }: { kind: "Text" | "Image" | "Video" }) {
+export function ModelPill({
+  kind,
+  draftName,
+  finalName,
+}: {
+  kind: "Text" | "Image" | "Video";
+  draftName: string | null;
+  finalName: string | null;
+}) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
-  const value = modelMenuRows[0];
+  const placeholder = modelMenuRows[0];
+  const value = pillFace(draftName, finalName, placeholder);
+  const menuRows = [
+    { id: "draft", tier: "Draft", name: draftName?.trim() ? draftName.trim() : placeholder },
+    { id: "final", tier: "Final", name: finalName?.trim() ? finalName.trim() : placeholder },
+  ];
 
   useEffect(() => {
     if (!open) return;
@@ -47,15 +61,16 @@ export function ModelPill({ kind }: { kind: "Text" | "Image" | "Video" }) {
           aria-label={`${kind} model`}
           className="absolute top-full left-0 z-30 mt-1 min-w-full rounded-control border border-border bg-raised p-1 shadow-card"
         >
-          {modelMenuRows.map((row) => (
+          {menuRows.map((row) => (
             <button
-              key={row}
+              key={row.id}
               type="button"
               role="menuitem"
               onClick={() => setOpen(false)}
-              className="block w-full rounded-small px-3 py-2 text-left text-sm text-text hover:bg-raised-2"
+              className="flex w-full items-center justify-between gap-3 rounded-small px-3 py-2 text-left text-sm text-text hover:bg-raised-2"
             >
-              {row}
+              <span className="text-text-muted">{row.tier}</span>
+              <span>{row.name}</span>
             </button>
           ))}
         </div>

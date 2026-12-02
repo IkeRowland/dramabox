@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { ApiError, requireMember } from "../../../lib/auth/require-member";
+import {
+  accessFailureMessage,
+  ApiError,
+  publicAccessCode,
+  requireMember,
+} from "../../../lib/auth/require-member";
 import { createClient } from "../../../lib/supabase/server";
 
 const createProjectSchema = z.strictObject({
@@ -94,10 +99,8 @@ export async function POST(request: Request): Promise<Response> {
     if (error instanceof ApiError) {
       return apiError(
         error.status,
-        error.code,
-        error.code === "unauthenticated"
-          ? "You need to sign in."
-          : "You are not in an organization.",
+        publicAccessCode(error),
+        accessFailureMessage(error),
       );
     }
     throw error;

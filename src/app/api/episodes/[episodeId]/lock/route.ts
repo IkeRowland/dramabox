@@ -1,5 +1,10 @@
 import { revalidatePath } from "next/cache";
-import { ApiError, requireMember } from "../../../../../lib/auth/require-member";
+import {
+  accessFailureMessage,
+  ApiError,
+  publicAccessCode,
+  requireMember,
+} from "../../../../../lib/auth/require-member";
 import { mapLockRpcError, parseLockBody } from "../../../../../lib/script/lock-script";
 import { parseEpisodeId } from "../../../../../lib/script/save-raw";
 import { createClient } from "../../../../../lib/supabase/server";
@@ -49,10 +54,8 @@ export async function POST(
     if (error instanceof ApiError) {
       return apiError(
         error.status,
-        error.code,
-        error.code === "unauthenticated"
-          ? "You need to sign in."
-          : "You are not in an organization.",
+        publicAccessCode(error),
+        accessFailureMessage(error),
       );
     }
     throw error;

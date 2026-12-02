@@ -5,6 +5,7 @@ import { StudioShell } from "../../../../../components/studio/StudioShell";
 import { stageBlocks } from "../../../../../components/studio/stage-blocks";
 import { rewritePhaseFor } from "../../../../../lib/jobs/quote";
 import { isStageBlocked } from "../../../../../lib/studio/frame";
+import { SuspendedAccount } from "../../../../../components/studio/SuspendedAccount";
 import { EpisodeNotFound } from "../episode-not-found";
 import { loadEpisode, loadEpisodeFacts, loadFactSourceTitles, loadRewriteJobs } from "../load-episode";
 
@@ -27,6 +28,7 @@ async function ScriptStage({
 }) {
   const { episodeId } = await params;
   const loaded = await loadEpisode(episodeId);
+  if (loaded === "suspended") return <SuspendedAccount />;
   if (!loaded) return <EpisodeNotFound />;
 
   const episode = loaded.episode;

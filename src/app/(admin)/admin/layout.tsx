@@ -16,6 +16,18 @@ function AdminHeader() {
       </div>
       <nav aria-label="Admin" className="flex items-center gap-1">
         <Link
+          href="/admin/accounts"
+          className="inline-flex h-8 items-center rounded-pill px-3 text-sm font-medium text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          Accounts
+        </Link>
+        <Link
+          href="/admin/models"
+          className="inline-flex h-8 items-center rounded-pill px-3 text-sm font-medium text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          Models
+        </Link>
+        <Link
           href="/admin/providers"
           className="inline-flex h-8 items-center rounded-pill px-3 text-sm font-medium text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >

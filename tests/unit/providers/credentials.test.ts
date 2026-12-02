@@ -133,7 +133,11 @@ test("probes use a cheap authenticated GET and no model id", () => {
 });
 
 test("a connection probe returns a sentence and drops the vendor body", async () => {
-  const fetchImpl = vi.fn(async () => new Response("vendor-body-must-not-leak", { status: 401 }));
+  const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    void input;
+    void init;
+    return new Response("vendor-body-must-not-leak", { status: 401 });
+  });
   const result = await probeProvider({
     providerId: "muapi",
     name: "MuAPI",

@@ -1,7 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { ApiError, requireMember } from "../../../../lib/auth/require-member";
+import {
+  accessFailureMessage,
+  ApiError,
+  publicAccessCode,
+  requireMember,
+} from "../../../../lib/auth/require-member";
 import {
   mapSeasonBoundaryError,
   parseSeasonBoundary,
@@ -55,10 +60,8 @@ export async function saveSeasonBoundary(input: unknown): Promise<SeasonBoundary
     } catch (error) {
       if (error instanceof ApiError) {
         return actionError(
-          error.code,
-          error.code === "unauthenticated"
-            ? "You need to sign in."
-            : "You are not in an organization.",
+          publicAccessCode(error),
+          accessFailureMessage(error),
         );
       }
       return actionError("validation", "Check the text and try again.");
@@ -135,10 +138,8 @@ export async function saveSeasonBoundary(input: unknown): Promise<SeasonBoundary
   } catch (error) {
     if (error instanceof ApiError) {
       return actionError(
-        error.code,
-        error.code === "unauthenticated"
-          ? "You need to sign in."
-          : "You are not in an organization.",
+        publicAccessCode(error),
+        accessFailureMessage(error),
       );
     }
     return actionError("validation", "Check the text and try again.");

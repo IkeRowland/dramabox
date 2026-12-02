@@ -2,7 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { ApiError, requireMember } from "../../../../../lib/auth/require-member";
+import {
+  accessFailureMessage,
+  ApiError,
+  publicAccessCode,
+  requireMember,
+} from "../../../../../lib/auth/require-member";
 import { setEpisodeResolutionSchema } from "../../../../../lib/projects/episode-card";
 import { createClient } from "../../../../../lib/supabase/server";
 
@@ -81,10 +86,8 @@ export async function setEpisodeResolution(
   } catch (error) {
     if (error instanceof ApiError) {
       return actionError(
-        error.code,
-        error.code === "unauthenticated"
-          ? "You need to sign in."
-          : "You are not in an organization.",
+        publicAccessCode(error),
+        accessFailureMessage(error),
       );
     }
     return actionError("validation", "That resolution could not be saved.");

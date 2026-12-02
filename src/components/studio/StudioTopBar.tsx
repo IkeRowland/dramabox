@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { EpisodeResolutionForm } from "../projects/EpisodeResolutionForm";
 import type { Job } from "../../lib/domain/job";
+import type { StudioModelNames } from "../../lib/models/rules";
 import { ModelPill } from "./ModelPill";
 import { ReloadEpisodeButton } from "./ReloadEpisodeButton";
 import { TasksDrawer } from "./TasksDrawer";
@@ -17,6 +18,7 @@ export function StudioTopBar({
   creditLine,
   jobs,
   jobsLoadFailed,
+  models,
 }: {
   projectId: string;
   episodeId: string;
@@ -28,6 +30,7 @@ export function StudioTopBar({
   creditLine: string;
   jobs: readonly Job[];
   jobsLoadFailed: boolean;
+  models: StudioModelNames;
 }) {
   return (
     <header className="flex h-14 w-full min-w-0 shrink-0 items-center gap-3 overflow-hidden border-b border-border px-4">
@@ -49,9 +52,9 @@ export function StudioTopBar({
         <p className="shrink-0 text-xs whitespace-nowrap text-text-muted">{countLine}</p>
       </div>
       <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
-        <ModelPill kind="Text" />
-        <ModelPill kind="Image" />
-        <ModelPill kind="Video" />
+        <ModelPill kind="Text" draftName={models.text.draft} finalName={models.text.final} />
+        <ModelPill kind="Image" draftName={models.image.draft} finalName={models.image.final} />
+        <ModelPill kind="Video" draftName={models.video.draft} finalName={models.video.final} />
         <div className="flex shrink-0 items-center gap-2">
           <span aria-hidden="true" className="text-xs text-text-muted">
             Resolution

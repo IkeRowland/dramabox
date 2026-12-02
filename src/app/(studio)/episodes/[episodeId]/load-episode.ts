@@ -20,11 +20,16 @@ function first<T>(value: T | T[] | null): T | null {
   return value;
 }
 
-export async function loadEpisode(episodeId: string): Promise<LoadedEpisode | null> {
+export async function loadEpisode(
+  episodeId: string,
+): Promise<LoadedEpisode | "suspended" | null> {
   let member: Awaited<ReturnType<typeof requireMember>>;
   try {
     member = await requireMember();
   } catch (error) {
+    if (error instanceof ApiError && error.code === "suspended") {
+      return "suspended";
+    }
     if (error instanceof ApiError && error.code === "forbidden") {
       redirect("/settings");
     }

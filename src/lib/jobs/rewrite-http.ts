@@ -18,7 +18,9 @@ export type RewriteHttpError = {
     | "recoverable"
     | "below_cost"
     | "balance_insufficient"
-    | "concurrency_cap";
+    | "concurrency_cap"
+    | "organization_suspended"
+    | "account_suspended";
   message: string;
 };
 
@@ -77,6 +79,16 @@ const rpcErrors = {
     status: 409,
     code: "concurrency_cap",
     message: "Too many jobs are already running.",
+  },
+  organization_suspended: {
+    status: 403,
+    code: "organization_suspended",
+    message: "This organization is suspended. New jobs and checkout are refused.",
+  },
+  account_suspended: {
+    status: 403,
+    code: "account_suspended",
+    message: "This account is suspended. Your sign-in stays valid, and new jobs are refused.",
   },
 } as const satisfies Record<string, RewriteHttpError>;
 

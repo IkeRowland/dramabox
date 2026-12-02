@@ -11,6 +11,7 @@ import {
   studioCountLine,
   type FrameStagePath,
 } from "../../lib/studio/frame";
+import { studioModelNames, type StudioRouteName } from "../../lib/models/rules";
 import { createClient } from "../../lib/supabase/server";
 import { JobRefresh } from "./JobRefresh";
 import { SeasonEnding } from "./SeasonEnding";
@@ -113,6 +114,33 @@ function mapLedger(rows: LedgerRow[]): LedgerEntry[] | null {
   return entries;
 }
 
+type CatalogEmbed = {
+  display_name?: unknown;
+  retired_at?: unknown;
+};
+
+function routeNames(rows: unknown): StudioRouteName[] {
+  if (!Array.isArray(rows)) return [];
+  const names: StudioRouteName[] = [];
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const record = row as {
+      stage?: unknown;
+      tier?: unknown;
+      model_catalog?: CatalogEmbed | CatalogEmbed[] | null;
+    };
+    if (typeof record.stage !== "string" || typeof record.tier !== "string") continue;
+    const embedded = Array.isArray(record.model_catalog) ? record.model_catalog[0] : record.model_catalog;
+    names.push({
+      stage: record.stage,
+      tier: record.tier,
+      displayName: embedded && typeof embedded.display_name === "string" ? embedded.display_name : null,
+      retired: Boolean(embedded && typeof embedded.retired_at === "string"),
+    });
+  }
+  return names;
+}
+
 function mapJobs(rows: JobRow[]): Job[] | null {
   const jobs: Job[] = [];
   for (const row of rows) {
@@ -155,7 +183,8 @@ export async function StudioShell({
   children: ReactNode;
 }) {
   const supabase = await createClient();
-  const [ledgerRead, jobsRead, episodeCountRead, boundaryRead, maxPositionRead] = await Promise.all([
+  const [ledgerRead, jobsRead, episodeCountRead, boundaryRead, maxPositionRead, routeRead] =
+    await Promise.all([
     supabase
       .from("ledger_entries")
       .select(
@@ -189,6 +218,9 @@ export async function StudioShell({
       .order("position", { ascending: false })
       .limit(1)
       .maybeSingle(),
+    supabase
+      .from("task_routes")
+      .select("stage, tier, model_catalog!task_routes_model_id_fkey(display_name, retired_at)"),
   ]);
 
   const ledgerEntries = ledgerRead.error
@@ -215,6 +247,7 @@ export async function StudioShell({
     : finiteNumber((maxPositionRead.data as { position?: unknown } | null)?.position);
   const refreshOpenJobs =
     jobs !== null && jobs.some((job) => job.status === "queued" || job.status === "running");
+  const models = studioModelNames(routeRead.error ? [] : routeNames(routeRead.data));
 
   return (
     <div
@@ -233,6 +266,7 @@ export async function StudioShell({
         creditLine={sandboxPillLabel(sandboxSum)}
         jobs={jobs ?? []}
         jobsLoadFailed={jobs === null}
+        models={models}
       />
       {seasonBoundary !== null && isLastEpisode(episode.position, maxPosition) ? (
         <div className="shrink-0 border-b border-border px-4 py-3">

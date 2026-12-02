@@ -119,6 +119,9 @@ function memberFailure(error: unknown): string {
   if (error instanceof ApiError && error.code === "unauthenticated") {
     return "You need to sign in.";
   }
+  if (error instanceof ApiError && error.code === "suspended") {
+    return error.message;
+  }
   return "You are not the owner.";
 }
 

@@ -1,5 +1,10 @@
 import { revalidatePath } from "next/cache";
-import { ApiError, requireMember } from "../../../../../lib/auth/require-member";
+import {
+  accessFailureMessage,
+  ApiError,
+  publicAccessCode,
+  requireMember,
+} from "../../../../../lib/auth/require-member";
 import type { Fact } from "../../../../../lib/domain/fact";
 import {
   factValidationMessage,
@@ -48,10 +53,8 @@ async function requireEpisode(episodeParam: string): Promise<
         ok: false,
         response: apiError(
           error.status,
-          error.code,
-          error.code === "unauthenticated"
-            ? "You need to sign in."
-            : "You are not in an organization.",
+          publicAccessCode(error),
+          accessFailureMessage(error),
         ),
       };
     }

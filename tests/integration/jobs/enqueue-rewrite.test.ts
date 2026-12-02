@@ -230,6 +230,17 @@ test.skipIf(missing.length > 0)(
       throw new Error("model_catalog already has one quotable chat draft row; enqueue was not called");
     }
 
+    const route = await member
+      .from("task_routes")
+      .select("model_id")
+      .eq("stage", "rewrite")
+      .eq("tier", "draft")
+      .maybeSingle();
+    if (route.error) throw new Error(route.error.message);
+    if (route.data) {
+      throw new Error("a rewrite draft route is assigned; enqueue was not called");
+    }
+
     const quoted = await member.rpc("enqueue_rewrite", { episode_id: first.id });
     expect(quoted.data).toBeNull();
     expect(quoted.error?.message ?? "").toContain("below_cost");

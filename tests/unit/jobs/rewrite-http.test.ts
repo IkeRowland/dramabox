@@ -63,4 +63,14 @@ test("rewrite rpc failures map to the route status, code, and message", () => {
     message: "Too many jobs are already running.",
   });
   expect(mapRewriteRpcError("debit_not_found")).toBeNull();
+  expect(mapRewriteRpcError("organization_suspended")).toEqual({
+    status: 403,
+    code: "organization_suspended",
+    message: "This organization is suspended. New jobs and checkout are refused.",
+  });
+  expect(mapRewriteRpcError("account_suspended")).toEqual({
+    status: 403,
+    code: "account_suspended",
+    message: "This account is suspended. Your sign-in stays valid, and new jobs are refused.",
+  });
 });

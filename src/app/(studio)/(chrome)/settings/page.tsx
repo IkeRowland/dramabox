@@ -7,6 +7,11 @@ import type { MemberRole, ThemeChoice } from "../../../../lib/domain/organizatio
 import type { VisualStyle } from "../../../../lib/domain/project";
 import { settingsSection } from "../../../../lib/settings/chrome";
 import { isThemeChoice } from "../../../../lib/settings/theme";
+import {
+  AccountStatusUnavailable,
+  SuspendedAccount,
+} from "../../../../components/studio/SuspendedAccount";
+import { ApiError, callerIsSuspended } from "../../../../lib/auth/require-member";
 import { createClient } from "../../../../lib/supabase/server";
 import { AddBannedWordForm } from "./add-banned-word-form";
 import { AddPromptPackForm } from "./add-prompt-pack-form";
@@ -50,6 +55,16 @@ async function SettingsContent() {
   const supabase = await createClient();
   const { data } = await supabase.auth.getUser();
   if (!data.user) redirect("/sign-in");
+
+  let access: "open" | "suspended" | "unavailable" = "open";
+  try {
+    if (await callerIsSuspended()) access = "suspended";
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    access = "unavailable";
+  }
+  if (access === "suspended") return <SuspendedAccount />;
+  if (access === "unavailable") return <AccountStatusUnavailable />;
 
   const { data: membershipRows, error: membershipError } = await supabase
     .from("memberships")

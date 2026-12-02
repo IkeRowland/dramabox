@@ -6,6 +6,7 @@ import { stageBlocks } from "../../../../../components/studio/stage-blocks";
 import { aspectRatioLabel } from "../../../../../lib/shots/production";
 import { isStageBlocked } from "../../../../../lib/studio/frame";
 import { createClient } from "../../../../../lib/supabase/server";
+import { SuspendedAccount } from "../../../../../components/studio/SuspendedAccount";
 import { EpisodeNotFound } from "../episode-not-found";
 import { loadEpisode } from "../load-episode";
 
@@ -28,6 +29,7 @@ async function ShotsStage({
 }) {
   const { episodeId } = await params;
   const loaded = await loadEpisode(episodeId);
+  if (loaded === "suspended") return <SuspendedAccount />;
   if (!loaded) return <EpisodeNotFound />;
 
   const episode = loaded.episode;

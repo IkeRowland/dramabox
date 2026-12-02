@@ -41,12 +41,26 @@ export async function AdminHome() {
         <p className="text-sm text-text-muted">
           Models, access, and pricing arrive in the following stories.
         </p>
-        <Link
-          href="/admin/providers"
-          className="self-start text-sm font-medium text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        >
-          Providers
-        </Link>
+        <div className="flex gap-4">
+          <Link
+            href="/admin/accounts"
+            className="self-start text-sm font-medium text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            Accounts
+          </Link>
+          <Link
+            href="/admin/models"
+            className="self-start text-sm font-medium text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            Models
+          </Link>
+          <Link
+            href="/admin/providers"
+            className="self-start text-sm font-medium text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            Providers
+          </Link>
+        </div>
       </section>
     </main>
   );

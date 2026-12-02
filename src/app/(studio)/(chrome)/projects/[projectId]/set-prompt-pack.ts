@@ -41,7 +41,9 @@ export async function setProjectPromptPack(
           message:
             error.code === "unauthenticated"
               ? "You need to sign in."
-              : "You are not in an organization.",
+              : error.code === "suspended"
+                ? error.message
+                : "You are not in an organization.",
         },
       };
     }

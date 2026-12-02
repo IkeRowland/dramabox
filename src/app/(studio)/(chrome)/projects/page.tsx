@@ -7,6 +7,11 @@ import {
   projectFromRow,
   type LauncherProject,
 } from "../../../../lib/projects/launcher";
+import {
+  AccountStatusUnavailable,
+  SuspendedAccount,
+} from "../../../../components/studio/SuspendedAccount";
+import { ApiError, callerIsSuspended } from "../../../../lib/auth/require-member";
 import { createClient } from "../../../../lib/supabase/server";
 
 function dialogRequested(value: string | string[] | undefined): boolean {
@@ -51,6 +56,16 @@ async function ProjectsContent({
   const [{ new: newFlag }, supabase] = await Promise.all([searchParams, createClient()]);
   const { data } = await supabase.auth.getUser();
   if (!data.user) redirect("/sign-in");
+
+  let access: "open" | "suspended" | "unavailable" = "open";
+  try {
+    if (await callerIsSuspended()) access = "suspended";
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    access = "unavailable";
+  }
+  if (access === "suspended") return <SuspendedAccount />;
+  if (access === "unavailable") return <AccountStatusUnavailable />;
 
   const membership = await supabase
     .from("memberships")

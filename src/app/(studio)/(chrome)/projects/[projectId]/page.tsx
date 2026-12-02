@@ -5,7 +5,11 @@ import { EpisodeGrid } from "../../../../../components/projects/EpisodeGrid";
 import type { ProjectEpisodeCard } from "../../../../../components/projects/EpisodeCard";
 import { ProjectSectionTabs } from "../../../../../components/projects/ProjectSectionTabs";
 import { ProjectSummaryBar } from "../../../../../components/projects/ProjectSummaryBar";
-import { ApiError, requireMember } from "../../../../../lib/auth/require-member";
+import {
+  AccountStatusUnavailable,
+  SuspendedAccount,
+} from "../../../../../components/studio/SuspendedAccount";
+import { ApiError, callerIsSuspended, requireMember } from "../../../../../lib/auth/require-member";
 import type { Episode, Season } from "../../../../../lib/domain/episode";
 import type { AspectRatio } from "../../../../../lib/domain/project";
 import { mergeExists } from "../../../../../lib/projects/episode-card";
@@ -116,6 +120,16 @@ async function ProjectDetails({
   const { data } = await supabase.auth.getUser();
   if (!data.user) redirect("/sign-in");
 
+  let access: "open" | "suspended" | "unavailable" = "open";
+  try {
+    if (await callerIsSuspended()) access = "suspended";
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    access = "unavailable";
+  }
+  if (access === "suspended") return <SuspendedAccount />;
+  if (access === "unavailable") return <AccountStatusUnavailable />;
+
   const membership = await supabase
     .from("memberships")
     .select("organization_id")
@@ -133,18 +147,22 @@ async function ProjectDetails({
     redirect("/settings");
   }
 
-  let member: Awaited<ReturnType<typeof requireMember>>;
+  let memberResult: Awaited<ReturnType<typeof requireMember>> | "suspended";
   try {
-    member = await requireMember();
+    memberResult = await requireMember();
   } catch (error) {
-    if (error instanceof ApiError && error.code === "forbidden") {
+    if (error instanceof ApiError && error.code === "suspended") {
+      memberResult = "suspended";
+    } else if (error instanceof ApiError && error.code === "forbidden") {
       redirect("/settings");
-    }
-    if (error instanceof ApiError && error.code === "unauthenticated") {
+    } else if (error instanceof ApiError && error.code === "unauthenticated") {
       redirect("/sign-in");
+    } else {
+      throw error;
     }
-    throw error;
   }
+  if (memberResult === "suspended") return <SuspendedAccount />;
+  const member = memberResult;
 
   const loaded = await supabase
     .from("projects")

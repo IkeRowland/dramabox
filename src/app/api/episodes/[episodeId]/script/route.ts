@@ -1,5 +1,10 @@
 import { revalidatePath } from "next/cache";
-import { ApiError, requireMember } from "../../../../../lib/auth/require-member";
+import {
+  accessFailureMessage,
+  ApiError,
+  publicAccessCode,
+  requireMember,
+} from "../../../../../lib/auth/require-member";
 import {
   bannedWordReplacementNotice,
   type BannedWordPair,
@@ -58,10 +63,8 @@ export async function PUT(
     if (error instanceof ApiError) {
       return apiError(
         error.status,
-        error.code,
-        error.code === "unauthenticated"
-          ? "You need to sign in."
-          : "You are not in an organization.",
+        publicAccessCode(error),
+        accessFailureMessage(error),
       );
     }
     throw error;

@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { ScriptColumn } from "../../../../../components/script/ScriptColumn";
 import { StudioShell } from "../../../../../components/studio/StudioShell";
+import { SuspendedAccount } from "../../../../../components/studio/SuspendedAccount";
 import { EpisodeNotFound } from "../episode-not-found";
 import { loadEpisode } from "../load-episode";
 
@@ -23,6 +24,7 @@ async function RawStage({
 }) {
   const { episodeId } = await params;
   const loaded = await loadEpisode(episodeId);
+  if (loaded === "suspended") return <SuspendedAccount />;
   if (!loaded) return <EpisodeNotFound />;
 
   return (

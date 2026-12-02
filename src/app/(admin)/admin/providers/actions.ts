@@ -74,7 +74,7 @@ export async function updateProviderCredential(
   formData: FormData,
 ): Promise<ProviderActionState> {
   const signedIn = await actor();
-  if (!("userId" in signedIn)) return signedIn;
+  if (signedIn === null || !("userId" in signedIn)) return signedIn;
 
   const providerId = readText(formData, "providerId");
   const providerName = readText(formData, "providerName");
@@ -131,7 +131,7 @@ export async function createProvider(
   formData: FormData,
 ): Promise<ProviderActionState> {
   const signedIn = await actor();
-  if (!("userId" in signedIn)) return signedIn;
+  if (signedIn === null || !("userId" in signedIn)) return signedIn;
 
   const name = readText(formData, "name");
   if (name === "") return { message: "Enter a provider name." };
