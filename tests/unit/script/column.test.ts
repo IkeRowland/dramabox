@@ -210,6 +210,7 @@ test("rewrite shows an existing script and does not invent a block", () => {
   expect(html).not.toContain(startRewriteLabel);
   expect(html).not.toContain(`>${rewriteEmptySentence}<`);
   expect(html).not.toContain(stageBlocks.rewrite.reason);
+  expect(html).not.toContain("Replaced the banned word");
 });
 
 test("script routes paint the column and do not write the episode", () => {
@@ -279,4 +280,15 @@ test("rewrite phases show one running sentence, Start Rewrite, or Recover", () =
   expect(recover).toContain("Recover");
   expect(recover).not.toContain(startRewriteLabel);
   expect(jobPollIntervalMs).toBe(3000);
+});
+
+test("script save shows the returned notice and leaves a refusal unsaved", () => {
+  const column = readFileSync("src/components/script/ScriptColumn.tsx", "utf8");
+  const route = readFileSync("src/app/api/episodes/[episodeId]/script/route.ts", "utf8");
+  expect(column).toContain("setDraft(result.script)");
+  expect(column).toContain("setSavedBaseline(result.script)");
+  expect(column).toContain("result.notice");
+  expect(column).toContain('setRewriteError("")');
+  expect(route).toContain("save_episode_script");
+  expect(route).toContain("bannedWordReplacementNotice");
 });

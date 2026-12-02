@@ -1,12 +1,33 @@
 import { revalidatePath } from "next/cache";
 import { ApiError, requireMember } from "../../../../../lib/auth/require-member";
 import {
+  bannedWordReplacementNotice,
+  type BannedWordPair,
+} from "../../../../../lib/script/banned-words";
+import {
   mapSaveRawRpcError,
   parseEpisodeId,
   parseSaveRawBody,
+  saveRawRpcCode,
   saveRawValidationMessage,
 } from "../../../../../lib/script/save-raw";
 import { createClient } from "../../../../../lib/supabase/server";
+
+function readScriptSave(
+  data: unknown,
+): { script: string; replacements: BannedWordPair[] } | null {
+  if (typeof data !== "object" || data === null || Array.isArray(data)) return null;
+  const record = data as { script?: unknown; replacements?: unknown };
+  if (typeof record.script !== "string" || !Array.isArray(record.replacements)) return null;
+  const replacements: BannedWordPair[] = [];
+  for (const pair of record.replacements) {
+    if (typeof pair !== "object" || pair === null || Array.isArray(pair)) return null;
+    const row = pair as { word?: unknown; replacement?: unknown };
+    if (typeof row.word !== "string" || typeof row.replacement !== "string") return null;
+    replacements.push({ word: row.word, replacement: row.replacement });
+  }
+  return { script: record.script, replacements };
+}
 
 function apiError(
   status: 400 | 401 | 403 | 404 | 409,
@@ -100,14 +121,24 @@ export async function PUT(
           });
 
   if (saved.error) {
-    const mapped = mapSaveRawRpcError(saved.error.message);
+    const code = saveRawRpcCode(saved.error.message);
+    const mapped =
+      !("script" in parsed.body) && code.startsWith("banned_word:")
+        ? null
+        : mapSaveRawRpcError(saved.error.message);
     if (!mapped) {
       return apiError(400, "validation", saveRawValidationMessage);
     }
     return apiError(mapped.status, mapped.code, mapped.message);
   }
 
-  if (typeof saved.data !== "string") {
+  let scriptSave: { script: string; replacements: BannedWordPair[] } | null = null;
+  if ("script" in parsed.body) {
+    scriptSave = readScriptSave(saved.data);
+    if (!scriptSave) {
+      return apiError(400, "validation", saveRawValidationMessage);
+    }
+  } else if (typeof saved.data !== "string") {
     return apiError(400, "validation", saveRawValidationMessage);
   }
 
@@ -126,8 +157,19 @@ export async function PUT(
     return apiError(400, "validation", saveRawValidationMessage);
   }
 
+  if (scriptSave && text.script !== scriptSave.script) {
+    return apiError(400, "validation", saveRawValidationMessage);
+  }
+
   revalidatePath(`/episodes/${episodeId}/raw`);
   revalidatePath(`/episodes/${episodeId}/script`);
+
+  if (scriptSave) {
+    const notice = bannedWordReplacementNotice(scriptSave.replacements);
+    if (typeof notice === "string") {
+      return Response.json({ rawText: text.raw_text, script: text.script, notice });
+    }
+  }
 
   return Response.json({ rawText: text.raw_text, script: text.script });
 }

@@ -53,6 +53,7 @@ type ScriptColumnProps =
 type SaveRawResponse = {
   rawText: string;
   script: string;
+  notice?: string;
 };
 
 export function ScriptColumn(props: ScriptColumnProps) {
@@ -140,6 +141,15 @@ function ScriptColumnEditor({
             return;
           }
           setSavedBaseline(result.script);
+          if (result.script !== draft) {
+            setDraft(result.script);
+          }
+          if (typeof result.notice === "string" && result.notice.trim() !== "") {
+            setStatusLine(result.notice);
+          } else {
+            setStatusLine("");
+          }
+          setRewriteError("");
           return;
         }
         if (typeof result?.rawText !== "string") {
@@ -152,12 +162,15 @@ function ScriptColumnEditor({
         }
       } catch (error) {
         setStatusLine(readApiErrorMessage(error));
+        if ("script" in body) {
+          setRewriteError("");
+        }
       } finally {
         sending.current = false;
         setInFlight(false);
       }
     },
-    [episodeId],
+    [episodeId, draft],
   );
 
   useEffect(() => {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { bannedWordBlockMessage } from "./banned-words";
 
 export const saveRawValidationMessage = "Check the text and try again.";
 
@@ -78,6 +79,15 @@ export function saveRawRpcCode(message: string): string {
 
 export function mapSaveRawRpcError(message: string): SaveRawRpcError | null {
   const code = saveRawRpcCode(message);
-  if (!isRpcCode(code)) return null;
-  return rpcErrors[code];
+  if (isRpcCode(code)) return rpcErrors[code];
+  if (code.startsWith("banned_word:")) {
+    const word = code.slice(code.indexOf(":") + 1).trim();
+    if (word.length === 0) return null;
+    return {
+      status: 409,
+      code: "validation",
+      message: bannedWordBlockMessage(word),
+    };
+  }
+  return null;
 }

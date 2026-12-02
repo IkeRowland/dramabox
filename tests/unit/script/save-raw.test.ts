@@ -62,5 +62,11 @@ test("rpc failures map to the script route status, code, and message", () => {
     code: "validation",
     message: "Raw content has no text yet.",
   });
+  expect(mapSaveRawRpcError("banned_word:cat")).toEqual({
+    status: 409,
+    code: "validation",
+    message: "cat is banned. Rephrase it and save again.",
+  });
+  expect(mapSaveRawRpcError("banned_word:")).toBeNull();
   expect(mapSaveRawRpcError("invalid_resolution")).toBeNull();
 });

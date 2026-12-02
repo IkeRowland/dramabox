@@ -240,7 +240,7 @@ test.skipIf(missing.length > 0)(
       script_text: memberEdit,
     });
     expect(savedScript.error).toBeNull();
-    expect(savedScript.data).toBe(memberEdit);
+    expect(savedScript.data).toEqual({ script: "Member edit.", replacements: [] });
 
     const afterEdit = await readEpisode(member, first.id);
     expect(afterEdit.script).toBe(memberEdit);
