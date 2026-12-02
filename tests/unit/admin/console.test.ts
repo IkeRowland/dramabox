@@ -43,9 +43,8 @@ test("the console is an admin frame and the studio link follows the grant", () =
   expect(layout).not.toContain("SettingsCard");
   expect(page).toContain("Operations");
   expect(page).toContain("admin.email");
-  expect(page).toContain(
-    "Providers, models, access, and pricing arrive in the following stories.",
-  );
+  expect(page).toContain("Models, access, and pricing arrive in the following stories.");
+  expect(page).toContain('href="/admin/providers"');
   expect(page).not.toContain("SettingsChrome");
   expect(page).not.toContain("SettingsCard");
   expect(page).not.toContain("provider key");

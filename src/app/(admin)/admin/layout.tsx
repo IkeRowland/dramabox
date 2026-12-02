@@ -14,12 +14,20 @@ function AdminHeader() {
         <DramaBoxMark />
         <span className="text-sm font-medium text-text">Admin</span>
       </div>
-      <Link
-        href="/projects"
-        className="inline-flex h-8 items-center rounded-pill px-3 text-sm font-medium text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-      >
-        Projects
-      </Link>
+      <nav aria-label="Admin" className="flex items-center gap-1">
+        <Link
+          href="/admin/providers"
+          className="inline-flex h-8 items-center rounded-pill px-3 text-sm font-medium text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          Providers
+        </Link>
+        <Link
+          href="/projects"
+          className="inline-flex h-8 items-center rounded-pill px-3 text-sm font-medium text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          Projects
+        </Link>
+      </nav>
     </header>
   );
 }

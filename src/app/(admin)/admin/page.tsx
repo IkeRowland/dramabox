@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ApiError } from "../../../lib/auth/require-member";
 import { requirePlatformAdmin } from "../../../lib/auth/require-platform-admin";
@@ -38,8 +39,14 @@ export async function AdminHome() {
         <h1 className="text-sm font-medium text-text">Operations</h1>
         <p className="text-sm text-text">{admin.email}</p>
         <p className="text-sm text-text-muted">
-          Providers, models, access, and pricing arrive in the following stories.
+          Models, access, and pricing arrive in the following stories.
         </p>
+        <Link
+          href="/admin/providers"
+          className="self-start text-sm font-medium text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          Providers
+        </Link>
       </section>
     </main>
   );
