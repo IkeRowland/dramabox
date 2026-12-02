@@ -3,6 +3,8 @@ import {
   applyFakeMuapiResult,
   recoverCreatesDebit,
   rewriteObjectKey,
+  shootingScriptFromRewrite,
+  type AppliedFakeRewrite,
   type FakeMuapiResult,
 } from "../../../src/lib/jobs/muapi-result";
 
@@ -57,6 +59,44 @@ test("an unbilled or refunded result voids and stores the reason", () => {
   expect(refunded.status).toBe("failed");
   expect(refunded.voidDebit).toBe(true);
   expect(refunded.providerBilled).toBe(false);
+});
+
+test("a succeeded rewrite keeps the shooting script and other results do not", () => {
+  const applied = applyFakeMuapiResult(
+    1.5,
+    result({ outputText: "INT. ROOM - DAY" }),
+  );
+  expect(applied.status).toBe("succeeded");
+  expect(shootingScriptFromRewrite(applied)).toBe("INT. ROOM - DAY");
+
+  const failed = applyFakeMuapiResult(
+    1.5,
+    result({
+      status: "failed",
+      billed: false,
+      outputText: "INT. ROOM - DAY",
+    }),
+  );
+  expect(failed.status).toBe("failed");
+  expect(shootingScriptFromRewrite(failed)).toBeNull();
+
+  const recoverable = applyFakeMuapiResult(1.5, result({ outputText: null }));
+  expect(recoverable.status).toBe("recoverable");
+  expect(shootingScriptFromRewrite(recoverable)).toBeNull();
+
+  const blank: AppliedFakeRewrite = {
+    status: "succeeded",
+    amountUsd: 0.25,
+    providerBilled: true,
+    failureCode: null,
+    failureReason: null,
+    outputText: "   ",
+    requestId: null,
+    voidDebit: false,
+  };
+  expect(shootingScriptFromRewrite(blank)).toBeNull();
+  expect(shootingScriptFromRewrite({ ...blank, outputText: "" })).toBeNull();
+  expect(shootingScriptFromRewrite({ ...blank, outputText: null })).toBeNull();
 });
 
 test("a billed completion with no text is recoverable and keeps the debit", () => {

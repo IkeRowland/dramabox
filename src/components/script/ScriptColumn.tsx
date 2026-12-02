@@ -93,7 +93,7 @@ function ScriptColumnEditor({
   const sending = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(text);
-  const [savedRaw, setSavedRaw] = useState(text);
+  const [savedBaseline, setSavedBaseline] = useState(text);
   const [inFlight, setInFlight] = useState(false);
   const [statusLine, setStatusLine] = useState(notice);
   const [rewriteLocal, setRewriteLocal] = useState<"idle" | "running">("idle");
@@ -108,16 +108,24 @@ function ScriptColumnEditor({
       : rewriteError || statusLine;
   const title = columnTitle(mode);
   const empty = mode === "raw" && showRawEmptyStatus(draft);
-  const savedState: SavedStateWord | null =
-    mode === "raw" ? rawSavedStateWord({ draft, savedRawText: savedRaw, inFlight }) : null;
+  const savedState: SavedStateWord = rawSavedStateWord({
+    draft,
+    savedRawText: savedBaseline,
+    inFlight,
+  });
   const skipEnabled =
-    savedState !== null &&
+    mode === "raw" &&
     typeof episodeId === "string" &&
     episodeId.length > 0 &&
-    skipRewriteEnabled({ savedState, savedRawText: savedRaw });
+    skipRewriteEnabled({ savedState, savedRawText: savedBaseline });
+  const rewriteAgainEnabled =
+    mode === "rewrite" &&
+    rewritePhase === "finished" &&
+    savedState === "Saved" &&
+    rewriteLocal !== "running";
 
   const putScript = useCallback(
-    async (body: { rawText: string } | { skipRewrite: true }) => {
+    async (body: { rawText: string } | { skipRewrite: true } | { script: string }) => {
       if (!episodeId || sending.current) return;
       sending.current = true;
       setInFlight(true);
@@ -126,11 +134,19 @@ function ScriptColumnEditor({
           method: "PUT",
           body: JSON.stringify(body),
         });
+        if ("script" in body) {
+          if (typeof result?.script !== "string") {
+            setStatusLine("Check the text and try again.");
+            return;
+          }
+          setSavedBaseline(result.script);
+          return;
+        }
         if (typeof result?.rawText !== "string") {
           setStatusLine("Check the text and try again.");
           return;
         }
-        setSavedRaw(result.rawText);
+        setSavedBaseline(result.rawText);
         if ("skipRewrite" in body) {
           setStatusLine(skipRewriteCopiedStatus);
         }
@@ -145,18 +161,43 @@ function ScriptColumnEditor({
   );
 
   useEffect(() => {
-    if (mode !== "raw" || !episodeId) return;
-    if (inFlight || draft === savedRaw) return;
+    if (!episodeId) return;
+    if (inFlight || draft === savedBaseline) return;
+    if (rewriteLocal === "running") return;
 
     const timer = window.setTimeout(() => {
-      void putScript({ rawText: draft });
+      if (mode === "raw") {
+        void putScript({ rawText: draft });
+        return;
+      }
+      void putScript({ script: draft });
     }, rawAutosaveDelayMs);
 
     return () => window.clearTimeout(timer);
-  }, [mode, episodeId, draft, savedRaw, inFlight, putScript]);
+  }, [mode, episodeId, draft, savedBaseline, inFlight, rewriteLocal, putScript]);
 
   async function startRewrite() {
     if (!episodeId || sending.current) return;
+    sending.current = true;
+    setRewriteError("");
+    setRewriteLocal("running");
+    try {
+      await api<{ jobId: string }>(`/api/episodes/${episodeId}/rewrite`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      router.refresh();
+    } catch (error) {
+      setRewriteLocal("idle");
+      setRewriteError(readApiErrorMessage(error));
+    } finally {
+      sending.current = false;
+    }
+  }
+
+  async function rewriteAgain() {
+    if (!episodeId || sending.current) return;
+    if (rewritePhase !== "finished" || draft !== savedBaseline || inFlight) return;
     sending.current = true;
     setRewriteError("");
     setRewriteLocal("running");
@@ -236,11 +277,9 @@ function ScriptColumnEditor({
           <p className="text-sm text-text-muted tabular-nums" data-character-count>
             {characterCountLabel(draft)}
           </p>
-          {savedState ? (
-            <p className="text-sm text-text-muted" data-saved-state={savedState}>
-              {savedState}
-            </p>
-          ) : null}
+          <p className="text-sm text-text-muted" data-saved-state={savedState}>
+            {savedState}
+          </p>
           <ScriptActionButton
             action="skip-rewrite"
             label={skipRewriteLabel}
@@ -251,7 +290,14 @@ function ScriptColumnEditor({
           >
             <ChevronRightIcon />
           </ScriptActionButton>
-          <ScriptActionButton action="rewrite-again" label={rewriteAgainLabel} enabled={false}>
+          <ScriptActionButton
+            action="rewrite-again"
+            label={rewriteAgainLabel}
+            enabled={rewriteAgainEnabled}
+            onClick={() => {
+              void rewriteAgain();
+            }}
+          >
             <RefreshIcon />
           </ScriptActionButton>
         </div>

@@ -201,6 +201,13 @@ test("rewrite shows an existing script and does not invent a block", () => {
   );
   expect(html).toContain("INT. ROOM");
   expect(html).toContain("9 characters");
+  expect(html).toContain("Saved");
+  expect(html).toContain('data-saved-state="Saved"');
+  const again = buttonMarkup(html, "rewrite-again");
+  expect(again).toContain("Rewrite again");
+  expect(withoutClass(again)).not.toContain("disabled");
+  expect(again).not.toContain(scriptActionDisabledSuffix);
+  expect(html).not.toContain(startRewriteLabel);
   expect(html).not.toContain(`>${rewriteEmptySentence}<`);
   expect(html).not.toContain(stageBlocks.rewrite.reason);
 });
@@ -240,7 +247,9 @@ test("rewrite phases show one running sentence, Start Rewrite, or Recover", () =
   );
   expect(running).toContain(rewriteRunningStatus);
   expect(running).not.toContain(startRewriteLabel);
-  expect(buttonMarkup(running, "rewrite-again")).toContain("disabled");
+  const runningAgain = buttonMarkup(running, "rewrite-again");
+  expect(withoutClass(runningAgain)).toContain("disabled");
+  expect(runningAgain).toContain(scriptActionDisabledSuffix);
 
   const start = renderToStaticMarkup(
     createElement(ScriptColumn, {
@@ -255,6 +264,7 @@ test("rewrite phases show one running sentence, Start Rewrite, or Recover", () =
   const again = buttonMarkup(start, "rewrite-again");
   expect(again).toContain("Rewrite again");
   expect(withoutClass(again)).toContain("disabled");
+  expect(again).toContain(scriptActionDisabledSuffix);
 
   const recover = renderToStaticMarkup(
     createElement(ScriptColumn, {

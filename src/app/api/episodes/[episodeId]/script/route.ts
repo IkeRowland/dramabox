@@ -84,14 +84,20 @@ export async function PUT(
     return apiError(404, "forbidden", "That episode could not be found.");
   }
 
-  const saved = "rawText" in parsed.body
-    ? await supabase.rpc("save_episode_raw", {
-        episode_id: episodeId,
-        raw_text: parsed.body.rawText,
-      })
-    : await supabase.rpc("copy_raw_text_to_script", {
-        episode_id: episodeId,
-      });
+  const saved =
+    "script" in parsed.body
+      ? await supabase.rpc("save_episode_script", {
+          episode_id: episodeId,
+          script_text: parsed.body.script,
+        })
+      : "rawText" in parsed.body
+        ? await supabase.rpc("save_episode_raw", {
+            episode_id: episodeId,
+            raw_text: parsed.body.rawText,
+          })
+        : await supabase.rpc("copy_raw_text_to_script", {
+            episode_id: episodeId,
+          });
 
   if (saved.error) {
     const mapped = mapSaveRawRpcError(saved.error.message);

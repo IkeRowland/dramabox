@@ -14,6 +14,14 @@ test("a raw text body and a skip body parse, and mixed or extra keys do not", ()
     ok: true,
     body: { skipRewrite: true },
   });
+  expect(parseSaveRawBody({ script: "INT. ROOM" })).toEqual({
+    ok: true,
+    body: { script: "INT. ROOM" },
+  });
+  expect(parseSaveRawBody({ script: "" })).toEqual({
+    ok: true,
+    body: { script: "" },
+  });
 
   expect(parseSaveRawBody(undefined).ok).toBe(false);
   expect(parseSaveRawBody(null).ok).toBe(false);
@@ -22,6 +30,10 @@ test("a raw text body and a skip body parse, and mixed or extra keys do not", ()
   expect(parseSaveRawBody({ rawText: "Hello", extra: true }).ok).toBe(false);
   expect(parseSaveRawBody({ skipRewrite: true, note: "no" }).ok).toBe(false);
   expect(parseSaveRawBody({ skipRewrite: false }).ok).toBe(false);
+  expect(parseSaveRawBody({ script: "INT. ROOM", rawText: "no" }).ok).toBe(false);
+  expect(parseSaveRawBody({ script: "INT. ROOM", skipRewrite: true }).ok).toBe(false);
+  expect(parseSaveRawBody({ script: 1 }).ok).toBe(false);
+  expect(parseSaveRawBody(4).ok).toBe(false);
 });
 
 test("rpc failures map to the script route status, code, and message", () => {

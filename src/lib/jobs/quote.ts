@@ -16,8 +16,7 @@ export type RewriteStartBlock =
   | "script_locked"
   | "raw_empty"
   | "rewrite_running"
-  | "recoverable"
-  | "rewrite_finished";
+  | "recoverable";
 
 export type RewritePhase = "start" | "running" | "recover" | "finished" | "blocked";
 
@@ -50,7 +49,6 @@ export function rewriteStartBlock(input: {
     return "rewrite_running";
   }
   if (input.statuses.includes("recoverable")) return "recoverable";
-  if (input.statuses.includes("succeeded")) return "rewrite_finished";
   return null;
 }
 
@@ -62,7 +60,8 @@ export function rewritePhaseFor(input: {
   const block = rewriteStartBlock(input);
   if (block === "rewrite_running") return "running";
   if (block === "recoverable") return "recover";
-  if (block === "rewrite_finished") return "finished";
+  if (block === "script_locked" || block === "raw_empty") return "blocked";
+  if (input.statuses.includes("succeeded")) return "finished";
   if (block === null) return "start";
   return "blocked";
 }

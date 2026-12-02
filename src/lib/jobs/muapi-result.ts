@@ -87,6 +87,13 @@ export function applyFakeMuapiResult(creditCharge: number, result: FakeMuapiResu
   };
 }
 
+export function shootingScriptFromRewrite(applied: AppliedFakeRewrite): string | null {
+  if (applied.status !== "succeeded") return null;
+  const text = applied.outputText;
+  if (text === null || text.trim() === "") return null;
+  return text;
+}
+
 export function recoverCreatesDebit(): boolean {
   return false;
 }

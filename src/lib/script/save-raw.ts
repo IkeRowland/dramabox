@@ -10,7 +10,11 @@ const skipRewriteBody = z.strictObject({
   skipRewrite: z.literal(true),
 });
 
-export const saveRawBodySchema = z.union([rawTextBody, skipRewriteBody]);
+const scriptBody = z.strictObject({
+  script: z.string(),
+});
+
+export const saveRawBodySchema = z.union([rawTextBody, skipRewriteBody, scriptBody]);
 
 export type SaveRawBody = z.infer<typeof saveRawBodySchema>;
 
