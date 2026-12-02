@@ -11,18 +11,24 @@ type SetTheme = (previous: ThemeActionState, formData: FormData) => Promise<Them
 export function GlobalHeader({
   theme,
   setTheme,
+  showAdmin = false,
   children,
 }: {
   theme: ThemeChoice | null;
   setTheme: SetTheme;
+  showAdmin?: boolean;
   children?: ReactNode;
 }) {
   return (
     <header className="sticky top-0 z-20 flex h-14 w-full shrink-0 items-center justify-between gap-4 border-b border-border bg-[color-mix(in_srgb,var(--base)_75%,transparent)] px-4">
       <div className="flex min-w-0 items-center gap-3">
         <DramaBoxMark />
-        <Suspense fallback={<NavLinks projectsActive={false} settingsActive={false} />}>
-          <HeaderNav />
+        <Suspense
+          fallback={
+            <NavLinks projectsActive={false} settingsActive={false} showAdmin={showAdmin} />
+          }
+        >
+          <HeaderNav showAdmin={showAdmin} />
         </Suspense>
       </div>
       <div className="flex shrink-0 items-center gap-2">
