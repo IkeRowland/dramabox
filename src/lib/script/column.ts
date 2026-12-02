@@ -13,6 +13,11 @@ export const rewriteRunningStatus = "Rewrite is running.";
 export const rewriteRecoverStatus = "Recover the rewrite before starting another.";
 export const recoverRewriteLabel = "Recover";
 
+export const lockLabel = "Lock";
+export const unlockLabel = "Unlock";
+export const confirmLockLabel = "Confirm and lock";
+export const confirmUnlockLabel = "Unlock and clear approvals";
+
 export const scriptActionDisabledSuffix = " is unavailable until a rewrite can run.";
 
 export type ScriptColumnMode = "raw" | "rewrite";

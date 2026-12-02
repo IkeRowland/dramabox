@@ -22,4 +22,9 @@ test("blocked stages name the missing prerequisite and the path back", () => {
     linkLabel: "Back to video production",
     path: "/shots",
   });
+  expect(stageBlocks.storyboard).toEqual({
+    reason: "The script is not locked. Storyboard breakdown comes after a locked script.",
+    linkLabel: "Back to AI rewrite",
+    path: "/script",
+  });
 });

@@ -45,7 +45,7 @@ async function ShotsStage({
     scriptLockedAt: episode.scriptLockedAt,
     status: episode.status,
   });
-  const block = stageBlocks.video;
+  const block = episode.scriptLockedAt === null ? stageBlocks.storyboard : stageBlocks.video;
   return (
     <StudioShell projectId={loaded.season.projectId} episode={episode} stagePath="/shots">
       <VideoProduction aspectRatio={aspectRatio} resolution={episode.resolution}>

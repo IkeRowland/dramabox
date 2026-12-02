@@ -10,6 +10,9 @@ import {
   characterCountLabel,
   columnPlaceholder,
   columnTitle,
+  confirmLockLabel,
+  confirmUnlockLabel,
+  lockLabel,
   rawAutosaveDelayMs,
   rawEmptyStatus,
   rawSavedStateWord,
@@ -23,9 +26,15 @@ import {
   skipRewriteEnabled,
   skipRewriteLabel,
   startRewriteLabel,
+  unlockLabel,
   type SavedStateWord,
   type ScriptColumnMode,
 } from "../../lib/script/column";
+import {
+  isReversalRepeatMessage,
+  lockUnavailableName,
+  unlockWarning,
+} from "../../lib/script/lock-script";
 import {
   rawUploadAccept,
   readRawUpload,
@@ -53,6 +62,7 @@ type ScriptColumnProps =
       episodeId: string;
       rewritePhase: RewritePhase;
       recoverJobId?: string | null;
+      scriptLocked?: boolean;
     });
 
 type SaveRawResponse = {
@@ -73,6 +83,7 @@ export function ScriptColumn(props: ScriptColumnProps) {
       recoverJobId={props.mode === "rewrite" ? (props.recoverJobId ?? null) : null}
       facts={props.facts ?? []}
       contradiction={props.contradiction ?? null}
+      scriptLocked={props.mode === "rewrite" ? (props.scriptLocked ?? false) : false}
     >
       {props.children}
     </ScriptColumnEditor>
@@ -88,6 +99,7 @@ function ScriptColumnEditor({
   recoverJobId,
   facts = [],
   contradiction = null,
+  scriptLocked = false,
   children,
 }: {
   mode: ScriptColumnMode;
@@ -98,6 +110,7 @@ function ScriptColumnEditor({
   recoverJobId: string | null;
   facts?: Fact[];
   contradiction?: FactContradiction | null;
+  scriptLocked?: boolean;
   children?: ReactNode;
 }) {
   const titleId = useId();
@@ -110,6 +123,7 @@ function ScriptColumnEditor({
   const [statusLine, setStatusLine] = useState(notice);
   const [rewriteLocal, setRewriteLocal] = useState<"idle" | "running">("idle");
   const [rewriteError, setRewriteError] = useState("");
+  const [unlockArmed, setUnlockArmed] = useState(false);
   const showRunning = mode === "rewrite" && (rewritePhase === "running" || rewriteLocal === "running");
   const showStart = mode === "rewrite" && rewritePhase === "start" && rewriteLocal !== "running";
   const showRecover = mode === "rewrite" && rewritePhase === "recover" && rewriteLocal !== "running";
@@ -135,12 +149,22 @@ function ScriptColumnEditor({
     rewritePhase === "finished" &&
     savedState === "Saved" &&
     rewriteLocal !== "running";
+  const lockEnabled =
+    mode === "rewrite" &&
+    !scriptLocked &&
+    savedState === "Saved" &&
+    draft.trim() !== "" &&
+    !inFlight;
+  const showConfirmLock = mode === "rewrite" && !scriptLocked && isReversalRepeatMessage(statusLine);
 
   const putScript = useCallback(
     async (body: { rawText: string } | { skipRewrite: true } | { script: string }) => {
-      if (!episodeId || sending.current) return;
+      if (!episodeId || sending.current || scriptLocked) return;
       sending.current = true;
       setInFlight(true);
+      if (isReversalRepeatMessage(statusLine)) {
+        setStatusLine("");
+      }
       try {
         const result = await api<SaveRawResponse>(`/api/episodes/${episodeId}/script`, {
           method: "PUT",
@@ -181,11 +205,11 @@ function ScriptColumnEditor({
         setInFlight(false);
       }
     },
-    [episodeId, draft],
+    [episodeId, draft, scriptLocked, statusLine],
   );
 
   useEffect(() => {
-    if (!episodeId) return;
+    if (!episodeId || scriptLocked) return;
     if (inFlight || draft === savedBaseline) return;
     if (rewriteLocal === "running") return;
 
@@ -198,7 +222,42 @@ function ScriptColumnEditor({
     }, rawAutosaveDelayMs);
 
     return () => window.clearTimeout(timer);
-  }, [mode, episodeId, draft, savedBaseline, inFlight, rewriteLocal, putScript]);
+  }, [mode, episodeId, draft, savedBaseline, inFlight, rewriteLocal, putScript, scriptLocked]);
+
+  async function lockScript(confirmRepeat: boolean) {
+    if (scriptLocked || !episodeId || sending.current) return;
+    if (savedState !== "Saved" || draft.trim() === "" || inFlight) return;
+    sending.current = true;
+    setRewriteError("");
+    try {
+      await api<{ scriptLockedAt: string | null; status: string }>(`/api/episodes/${episodeId}/lock`, {
+        method: "POST",
+        body: JSON.stringify({ action: "lock", confirmRepeat }),
+      });
+      router.refresh();
+    } catch (error) {
+      setStatusLine(readApiErrorMessage(error));
+    } finally {
+      sending.current = false;
+    }
+  }
+
+  async function confirmUnlock() {
+    if (!scriptLocked || !episodeId || sending.current) return;
+    sending.current = true;
+    setRewriteError("");
+    try {
+      await api<{ scriptLockedAt: string | null; status: string }>(`/api/episodes/${episodeId}/lock`, {
+        method: "POST",
+        body: JSON.stringify({ action: "unlock", confirmClear: true }),
+      });
+      router.refresh();
+    } catch (error) {
+      setStatusLine(readApiErrorMessage(error));
+    } finally {
+      sending.current = false;
+    }
+  }
 
   async function startRewrite() {
     if (!episodeId || sending.current) return;
@@ -324,6 +383,50 @@ function ScriptColumnEditor({
           >
             <RefreshIcon />
           </ScriptActionButton>
+          {mode === "rewrite" && !scriptLocked ? (
+            <ScriptActionButton
+              action="lock"
+              label={lockLabel}
+              enabled={lockEnabled}
+              disabledReason={lockUnavailableName}
+              onClick={() => {
+                void lockScript(false);
+              }}
+            />
+          ) : null}
+          {showConfirmLock ? (
+            <ScriptActionButton
+              action="confirm-lock"
+              label={confirmLockLabel}
+              enabled={savedState === "Saved" && !inFlight}
+              disabledReason=""
+              onClick={() => {
+                void lockScript(true);
+              }}
+            />
+          ) : null}
+          {mode === "rewrite" && scriptLocked ? (
+            <ScriptActionButton
+              action="unlock"
+              label={unlockLabel}
+              enabled
+              onClick={() => {
+                setRewriteError("");
+                setUnlockArmed(true);
+                setStatusLine(unlockWarning);
+              }}
+            />
+          ) : null}
+          {mode === "rewrite" && scriptLocked && unlockArmed ? (
+            <ScriptActionButton
+              action="confirm-unlock"
+              label={confirmUnlockLabel}
+              enabled
+              onClick={() => {
+                void confirmUnlock();
+              }}
+            />
+          ) : null}
         </div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden rounded-card border border-border bg-soft p-6">
@@ -350,7 +453,11 @@ function ScriptColumnEditor({
         <textarea
           aria-labelledby={titleId}
           value={draft}
-          onChange={(event) => setDraft(event.target.value)}
+          readOnly={scriptLocked}
+          onChange={(event) => {
+            if (scriptLocked) return;
+            setDraft(event.target.value);
+          }}
           placeholder={columnPlaceholder(mode)}
           spellCheck
           className="min-h-0 w-full flex-1 resize-none bg-transparent text-sm leading-relaxed text-text outline-none placeholder:text-text-faint"
@@ -368,14 +475,16 @@ function ScriptActionButton({
   action,
   label,
   enabled,
+  disabledReason = scriptActionDisabledSuffix,
   onClick,
   children,
 }: {
-  action: "skip-rewrite" | "rewrite-again";
+  action: "skip-rewrite" | "rewrite-again" | "lock" | "confirm-lock" | "unlock" | "confirm-unlock";
   label: string;
   enabled: boolean;
+  disabledReason?: string;
   onClick?: () => void;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   if (!enabled) {
     return (
@@ -387,7 +496,7 @@ function ScriptActionButton({
       >
         {children}
         {label}
-        <span className="sr-only">{scriptActionDisabledSuffix}</span>
+        {disabledReason ? <span className="sr-only">{disabledReason}</span> : null}
       </SecondaryButton>
     );
   }

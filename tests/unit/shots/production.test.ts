@@ -96,6 +96,7 @@ test("the video route paints one surface and does not start a render", () => {
   expect(page).toContain("isStageBlocked");
   expect(page).toContain("aspect_ratio");
   expect(page).toContain('stagePath="/shots"');
+  expect(page).toContain("stageBlocks.storyboard");
   expect(page).not.toContain('from("shots")');
   expect(page).not.toContain('from("assets")');
 

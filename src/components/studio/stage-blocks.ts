@@ -20,6 +20,11 @@ export const stageBlocks = {
     linkLabel: "Back to asset production",
     path: "/assets",
   },
+  storyboard: {
+    reason: "The script is not locked. Storyboard breakdown comes after a locked script.",
+    linkLabel: "Back to AI rewrite",
+    path: "/script",
+  },
   merge: {
     reason: "Merge stays closed until video production is done.",
     linkLabel: "Back to video production",

@@ -56,6 +56,7 @@ async function ScriptStage({
         recoverJobId={rewriteJobs?.recoverJobId ?? null}
         facts={facts}
         contradiction={null}
+        scriptLocked={episode.scriptLockedAt !== null}
       >
         {blocked ? (
           <BlockedRow

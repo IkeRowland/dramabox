@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import { ScriptColumn } from "../../../src/components/script/ScriptColumn";
 import type { Fact } from "../../../src/lib/domain/fact";
+import { lockUnavailableName, reversalRepeatMessage } from "../../../src/lib/script/lock-script";
 import {
   characterCount,
   characterCountLabel,
@@ -253,6 +254,7 @@ test("script routes paint the column and do not write the episode", () => {
   expect(script).toContain("BlockedRow");
   expect(script).toContain("isStageBlocked");
   expect(script).toContain("loadEpisodeFacts");
+  expect(script).toContain("scriptLocked");
 
   for (const source of [raw, script, column, copy]) {
     expect(source).not.toContain("huobao");
@@ -308,6 +310,63 @@ test("rewrite phases show one running sentence, Start Rewrite, or Recover", () =
   expect(recover).toContain("Recover");
   expect(recover).not.toContain(startRewriteLabel);
   expect(jobPollIntervalMs).toBe(3000);
+});
+
+test("lock stays on the rewrite column until the script is locked", () => {
+  const open = renderToStaticMarkup(
+    createElement(ScriptColumn, {
+      mode: "rewrite",
+      text: "INT. ROOM",
+      revision: "lock-open",
+      episodeId: "episode-1",
+      rewritePhase: "finished",
+      scriptLocked: false,
+    }),
+  );
+  const lock = buttonMarkup(open, "lock");
+  expect(lock).toContain('data-script-action="lock"');
+  expect(withoutClass(lock)).not.toContain("disabled");
+  expect(open).not.toContain("Unlock");
+
+  const empty = renderToStaticMarkup(
+    createElement(ScriptColumn, {
+      mode: "rewrite",
+      text: "",
+      revision: "lock-empty",
+      episodeId: "episode-1",
+      rewritePhase: "finished",
+      scriptLocked: false,
+    }),
+  );
+  expect(empty).toContain(lockUnavailableName);
+  expect(empty).toContain('data-saved-state="Saved"');
+
+  const flagged = renderToStaticMarkup(
+    createElement(ScriptColumn, {
+      mode: "rewrite",
+      text: "INT. ROOM",
+      revision: "lock-flag",
+      episodeId: "episode-1",
+      rewritePhase: "finished",
+      scriptLocked: false,
+      notice: reversalRepeatMessage("hidden identity") ?? "",
+    }),
+  );
+  expect(flagged).toContain("Confirm and lock");
+
+  const locked = renderToStaticMarkup(
+    createElement(ScriptColumn, {
+      mode: "rewrite",
+      text: "INT. ROOM",
+      revision: "lock-closed",
+      episodeId: "episode-1",
+      rewritePhase: "blocked",
+      scriptLocked: true,
+    }),
+  );
+  expect(locked).toContain('data-script-action="unlock"');
+  expect(locked).not.toContain('data-script-action="lock"');
+  expect(locked).toContain("readOnly");
 });
 
 test("script save shows the returned notice and leaves a refusal unsaved", () => {
