@@ -5,6 +5,7 @@ import { available } from "../../lib/ledger/available";
 import {
   byNewest,
   episodePillLabel,
+  isLastEpisode,
   phaseLabel,
   sandboxPillLabel,
   studioCountLine,
@@ -12,6 +13,7 @@ import {
 } from "../../lib/studio/frame";
 import { createClient } from "../../lib/supabase/server";
 import { JobRefresh } from "./JobRefresh";
+import { SeasonEnding } from "./SeasonEnding";
 import { StudioRail } from "./StudioRail";
 import { StudioTopBar } from "./StudioTopBar";
 
@@ -153,7 +155,7 @@ export async function StudioShell({
   children: ReactNode;
 }) {
   const supabase = await createClient();
-  const [ledgerRead, jobsRead, episodeCountRead] = await Promise.all([
+  const [ledgerRead, jobsRead, episodeCountRead, boundaryRead, maxPositionRead] = await Promise.all([
     supabase
       .from("ledger_entries")
       .select(
@@ -173,6 +175,20 @@ export async function StudioShell({
       .select("id", { count: "exact", head: true })
       .eq("season_id", episode.seasonId)
       .eq("organization_id", episode.organizationId),
+    supabase
+      .from("seasons")
+      .select("boundary")
+      .eq("id", episode.seasonId)
+      .eq("organization_id", episode.organizationId)
+      .maybeSingle(),
+    supabase
+      .from("episodes")
+      .select("position")
+      .eq("season_id", episode.seasonId)
+      .eq("organization_id", episode.organizationId)
+      .order("position", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
   ]);
 
   const ledgerEntries = ledgerRead.error
@@ -189,6 +205,14 @@ export async function StudioShell({
   const jobs = orderedJobRows === null ? null : mapJobs(orderedJobRows);
   const sandboxSum = ledgerEntries === null ? null : available(ledgerEntries, "sandbox");
   const episodeCount = episodeCountRead.error ? null : episodeCountRead.count;
+  const boundaryRow = boundaryRead.data as { boundary?: unknown } | null;
+  const seasonBoundary =
+    boundaryRead.error || !boundaryRow || typeof boundaryRow.boundary !== "string"
+      ? null
+      : boundaryRow.boundary;
+  const maxPosition = maxPositionRead.error
+    ? null
+    : finiteNumber((maxPositionRead.data as { position?: unknown } | null)?.position);
   const refreshOpenJobs =
     jobs !== null && jobs.some((job) => job.status === "queued" || job.status === "running");
 
@@ -210,6 +234,11 @@ export async function StudioShell({
         jobs={jobs ?? []}
         jobsLoadFailed={jobs === null}
       />
+      {seasonBoundary !== null && isLastEpisode(episode.position, maxPosition) ? (
+        <div className="shrink-0 border-b border-border px-4 py-3">
+          <SeasonEnding episodeId={episode.id} boundary={seasonBoundary} />
+        </div>
+      ) : null}
       <div className="flex min-h-0 flex-1">
         <StudioRail
           episodeId={episode.id}

@@ -15,6 +15,7 @@ type DraftFact = {
   subject: string;
   statement: string;
   stillTrue: boolean;
+  sourceEpisodeId?: string;
 };
 
 const kindOptions: { value: FactKind; label: string }[] = [
@@ -36,7 +37,19 @@ function draftFromFact(fact: Fact, key: string): DraftFact {
     subject: fact.subject,
     statement: fact.statement,
     stillTrue: fact.stillTrue,
+    sourceEpisodeId: fact.sourceEpisodeId,
   };
+}
+
+function inheritedSourceLine(
+  row: DraftFact,
+  episodeId: string,
+  sourceTitles: Record<string, string>,
+): string | null {
+  if (!row.id || row.sourceEpisodeId === episodeId) return null;
+  const title = row.sourceEpisodeId ? sourceTitles[row.sourceEpisodeId] : undefined;
+  if (typeof title === "string" && title !== "") return `From ${title}`;
+  return "From an earlier episode";
 }
 
 function readFactError(error: unknown): string {
@@ -53,10 +66,12 @@ export function FactLedger({
   episodeId,
   facts,
   contradiction,
+  sourceTitles = {},
 }: {
   episodeId: string;
   facts: Fact[];
   contradiction: FactContradiction | null;
+  sourceTitles?: Record<string, string>;
 }) {
   const headingId = useId();
   const fieldId = useId();
@@ -67,7 +82,6 @@ export function FactLedger({
   const rowsRef = useRef(rows);
   const timers = useRef(new Map<string, number>());
   const creating = useRef<string | null>(null);
-  rowsRef.current = rows;
 
   useEffect(() => {
     const pending = timers.current;
@@ -135,7 +149,10 @@ export function FactLedger({
           current.subject !== sent.subject ||
           current.statement !== sent.statement ||
           current.stillTrue !== sent.stillTrue);
-      const merged = dirty && current ? { ...current, id: saved.id } : saved;
+      const merged =
+        dirty && current
+          ? { ...current, id: saved.id, sourceEpisodeId: saved.sourceEpisodeId }
+          : saved;
       replaceRow(key, merged);
       setMessage("");
       if (dirty) void persist(key);
@@ -180,6 +197,7 @@ export function FactLedger({
         const subjectId = `${fieldId}-${row.key}-subject`;
         const statementId = `${fieldId}-${row.key}-statement`;
         const stillId = `${fieldId}-${row.key}-still`;
+        const fromLine = inheritedSourceLine(row, episodeId, sourceTitles);
         return (
           <div key={row.key} className="flex flex-col gap-3">
             <label htmlFor={typeId} className="flex w-full flex-col gap-2 text-sm font-medium text-text">
@@ -213,6 +231,7 @@ export function FactLedger({
               value={row.statement}
               onChange={(event) => updateRow(row.key, { statement: event.target.value }, false)}
             />
+            {fromLine ? <p className="text-sm text-text">{fromLine}</p> : null}
             <label htmlFor={stillId} className="flex items-center gap-2 text-sm font-medium text-text">
               <input
                 id={stillId}

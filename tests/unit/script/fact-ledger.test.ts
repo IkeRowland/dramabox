@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
@@ -50,4 +51,63 @@ test("a contradiction sentence stays beside the stored statement", () => {
     "This rewrite contradicts Ada: Ada wants the key. The fact was not changed.",
   );
   expect(html).toContain("Ada wants the key.");
+});
+
+const earlierEpisodeId = "33333333-3333-4333-8333-333333333333";
+
+test("an inherited fact names the earlier episode and keeps the statement", () => {
+  const html = renderToStaticMarkup(
+    createElement(FactLedger, {
+      episodeId: ada.episodeId,
+      facts: [{ ...ada, sourceEpisodeId: earlierEpisodeId }],
+      contradiction: null,
+      sourceTitles: { [earlierEpisodeId]: "Episode 1" },
+    }),
+  );
+  expect(html).toContain("From Episode 1");
+  expect(html).toContain("Ada wants the key.");
+});
+
+test("a fact from this episode does not name a source", () => {
+  const html = renderToStaticMarkup(
+    createElement(FactLedger, {
+      episodeId: ada.episodeId,
+      facts: [ada],
+      contradiction: null,
+      sourceTitles: { [ada.sourceEpisodeId]: "Episode 1" },
+    }),
+  );
+  expect(html).not.toContain("From");
+  expect(html).toContain("Ada wants the key.");
+});
+
+test("a missing source title says the fact came from an earlier episode", () => {
+  const html = renderToStaticMarkup(
+    createElement(FactLedger, {
+      episodeId: ada.episodeId,
+      facts: [{ ...ada, sourceEpisodeId: earlierEpisodeId }],
+      contradiction: null,
+    }),
+  );
+  expect(html).toContain("From an earlier episode");
+  expect(html).not.toContain(earlierEpisodeId);
+});
+
+test("the script page loads source titles and the column does not write", () => {
+  const raw = readFileSync("src/app/(studio)/episodes/[episodeId]/raw/page.tsx", "utf8");
+  const script = readFileSync("src/app/(studio)/episodes/[episodeId]/script/page.tsx", "utf8");
+  const column = readFileSync("src/components/script/ScriptColumn.tsx", "utf8");
+  const copy = readFileSync("src/lib/script/column.ts", "utf8");
+
+  expect(script).toContain("loadFactSourceTitles");
+  expect(raw).not.toContain("loadFactSourceTitles");
+
+  for (const source of [raw, script, column, copy]) {
+    expect(source).not.toContain("huobao");
+    expect(source).not.toContain(".update(");
+    expect(source).not.toContain(".insert(");
+    expect(source).not.toContain("enqueue");
+    expect(source).not.toContain("supabase");
+    expect(source).not.toMatch(/banned/i);
+  }
 });

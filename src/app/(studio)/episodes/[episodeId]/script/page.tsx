@@ -6,7 +6,7 @@ import { stageBlocks } from "../../../../../components/studio/stage-blocks";
 import { rewritePhaseFor } from "../../../../../lib/jobs/quote";
 import { isStageBlocked } from "../../../../../lib/studio/frame";
 import { EpisodeNotFound } from "../episode-not-found";
-import { loadEpisode, loadEpisodeFacts, loadRewriteJobs } from "../load-episode";
+import { loadEpisode, loadEpisodeFacts, loadFactSourceTitles, loadRewriteJobs } from "../load-episode";
 
 export default function ScriptPage({
   params,
@@ -36,6 +36,7 @@ async function ScriptStage({
     status: episode.status,
   });
   const facts = await loadEpisodeFacts(episode.id, episode.organizationId);
+  const sourceTitles = await loadFactSourceTitles(episode.id, facts, episode.organizationId);
   const rewriteJobs = await loadRewriteJobs(episode.id, episode.organizationId);
   const rewritePhase = rewriteJobs
     ? rewritePhaseFor({
@@ -56,6 +57,7 @@ async function ScriptStage({
         recoverJobId={rewriteJobs?.recoverJobId ?? null}
         facts={facts}
         contradiction={null}
+        sourceTitles={sourceTitles}
         scriptLocked={episode.scriptLockedAt !== null}
       >
         {blocked ? (

@@ -166,3 +166,34 @@ export async function loadEpisodeFacts(
   }
   return sortFacts(facts);
 }
+
+export async function loadFactSourceTitles(
+  episodeId: string,
+  facts: Fact[],
+  organizationId: string,
+): Promise<Record<string, string>> {
+  const sourceIds = [
+    ...new Set(
+      facts
+        .map((fact) => fact.sourceEpisodeId)
+        .filter((sourceId) => sourceId !== episodeId && sourceId.length > 0),
+    ),
+  ];
+  if (sourceIds.length === 0) return {};
+
+  const supabase = await createClient();
+  const read = await supabase
+    .from("episodes")
+    .select("id, title")
+    .in("id", sourceIds)
+    .eq("organization_id", organizationId);
+
+  if (read.error || !read.data) return {};
+
+  const titles: Record<string, string> = {};
+  for (const row of read.data as Array<{ id?: unknown; title?: unknown }>) {
+    if (typeof row.id !== "string" || typeof row.title !== "string") continue;
+    titles[row.id] = row.title;
+  }
+  return titles;
+}

@@ -53,6 +53,7 @@ type ScriptColumnBase = {
   notice?: string;
   facts?: Fact[];
   contradiction?: FactContradiction | null;
+  sourceTitles?: Record<string, string>;
 };
 
 type ScriptColumnProps =
@@ -84,6 +85,7 @@ export function ScriptColumn(props: ScriptColumnProps) {
       facts={props.facts ?? []}
       contradiction={props.contradiction ?? null}
       scriptLocked={props.mode === "rewrite" ? (props.scriptLocked ?? false) : false}
+      sourceTitles={props.sourceTitles ?? {}}
     >
       {props.children}
     </ScriptColumnEditor>
@@ -100,6 +102,7 @@ function ScriptColumnEditor({
   facts = [],
   contradiction = null,
   scriptLocked = false,
+  sourceTitles = {},
   children,
 }: {
   mode: ScriptColumnMode;
@@ -111,6 +114,7 @@ function ScriptColumnEditor({
   facts?: Fact[];
   contradiction?: FactContradiction | null;
   scriptLocked?: boolean;
+  sourceTitles?: Record<string, string>;
   children?: ReactNode;
 }) {
   const titleId = useId();
@@ -464,7 +468,12 @@ function ScriptColumnEditor({
         />
       </div>
       {mode === "rewrite" && episodeId ? (
-        <FactLedger episodeId={episodeId} facts={facts} contradiction={contradiction} />
+        <FactLedger
+          episodeId={episodeId}
+          facts={facts}
+          contradiction={contradiction}
+          sourceTitles={sourceTitles}
+        />
       ) : null}
       {children ? <div className="shrink-0">{children}</div> : null}
     </section>

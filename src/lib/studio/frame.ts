@@ -176,6 +176,10 @@ export function stageLine(stagePath: FrameStagePath): string {
   return `Stage · ${label}`;
 }
 
+export function isLastEpisode(position: number, maxPosition: number | null): boolean {
+  return maxPosition !== null && Number.isFinite(maxPosition) && position === maxPosition;
+}
+
 export function episodePillLabel(position: number, episodeCount: number | null): string {
   const safePosition = Number.isFinite(position) && position > 0 ? Math.trunc(position) : 1;
   if (episodeCount === null || !Number.isFinite(episodeCount) || episodeCount <= 0) {
