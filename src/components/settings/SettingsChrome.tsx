@@ -68,10 +68,31 @@ function BannedIcon() {
   );
 }
 
+function PromptPacksIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M3.25 2.75h6.2l3.3 3.3v7.2H3.25v-10.5Z"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M9.2 2.75v3.3h3.3M5.2 8.4h5.6M5.2 10.8h4.2"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function SectionIcon({ id }: { id: SettingsSectionId }) {
   if (id === "members") return <MembersIcon />;
   if (id === "general") return <GeneralIcon />;
   if (id === "visual-styles") return <StylesIcon />;
+  if (id === "prompt-packs") return <PromptPacksIcon />;
   return <BannedIcon />;
 }
 

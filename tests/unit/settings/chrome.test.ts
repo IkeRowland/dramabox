@@ -11,19 +11,21 @@ const page = readFileSync("src/app/(studio)/(chrome)/settings/page.tsx", "utf8")
 const chrome = readFileSync("src/components/settings/SettingsChrome.tsx", "utf8");
 const actions = readFileSync("src/app/(studio)/(chrome)/settings/actions.ts", "utf8");
 
-test("the settings nav is Studio and the four sections", () => {
+test("the settings nav is Studio and the five sections", () => {
   expect(settingsGroupLabel).toBe("Studio");
   expect(settingsSections.map((section) => section.label)).toEqual([
     "Members",
     "General",
     "Visual styles",
     "Banned words",
+    "Prompt packs",
   ]);
   expect(settingsSections.map((section) => section.id)).toEqual([
     "members",
     "general",
     "visual-styles",
     "banned-words",
+    "prompt-packs",
   ]);
   expect(isSettingsSectionId("members")).toBe(true);
   expect(isSettingsSectionId("updates")).toBe(false);
@@ -52,6 +54,10 @@ test("the settings frame is a 220px nav and an 880px stack of raised cards", () 
   expect(page).toContain('settingsSection("general")');
   expect(page).toContain('settingsSection("visual-styles")');
   expect(page).toContain('settingsSection("banned-words")');
+  expect(page).toContain('settingsSection("prompt-packs")');
+  expect(page).toContain("No prompt packs yet.");
+  expect(page).toContain("Add pack");
+  expect(page).toContain("Delete");
   expect(page).not.toContain("AI services");
   expect(page).not.toContain("base URL");
   expect(page).not.toContain("storage path");
@@ -87,4 +93,23 @@ test("the shipped forms stay on the cards and still save through the existing fu
   expect(actions).toContain('supabase.rpc("remove_banned_word"');
   expect(actions).not.toContain("raw_text");
   expect(actions).not.toContain("episodes");
+});
+
+test("prompt packs use their own icon and the project choice stays out of the rewrite route", () => {
+  const packIcon = chrome.indexOf('id === "prompt-packs"');
+  const fallback = chrome.indexOf("return <BannedIcon />");
+  expect(packIcon).toBeGreaterThan(-1);
+  expect(fallback).toBeGreaterThan(packIcon);
+
+  const summary = readFileSync("src/components/projects/ProjectSummaryBar.tsx", "utf8");
+  const choice = readFileSync(
+    "src/app/(studio)/(chrome)/projects/[projectId]/set-prompt-pack-form.tsx",
+    "utf8",
+  );
+  const rewrite = readFileSync("src/app/api/episodes/[episodeId]/rewrite/route.ts", "utf8");
+  expect(summary).toContain("PromptPackChoice");
+  expect(choice).toContain("Prompt pack");
+  expect(choice).toContain("None");
+  expect(rewrite).not.toContain("prompt_packs");
+  expect(rewrite).not.toContain("system_prompt");
 });

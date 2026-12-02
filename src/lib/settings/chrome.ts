@@ -25,6 +25,12 @@ export const settingsSections = [
     title: "Banned words",
     description: "Add and remove.",
   },
+  {
+    id: "prompt-packs",
+    label: "Prompt packs",
+    title: "Prompt packs",
+    description: "House style for rewrite. Deleting a pack leaves saved scripts in place.",
+  },
 ] as const;
 
 export type SettingsSectionId = (typeof settingsSections)[number]["id"];

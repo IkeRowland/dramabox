@@ -148,7 +148,7 @@ async function ProjectDetails({
 
   const loaded = await supabase
     .from("projects")
-    .select("id, organization_id, name, aspect_ratio, visual_styles(name)")
+    .select("id, organization_id, name, aspect_ratio, prompt_pack_id, visual_styles(name)")
     .eq("id", projectId)
     .maybeSingle();
 
@@ -161,6 +161,7 @@ async function ProjectDetails({
     organization_id: string;
     name: string;
     aspect_ratio: string;
+    prompt_pack_id: string | null;
     visual_styles: { name: string } | { name: string }[] | null;
   };
 
@@ -168,15 +169,32 @@ async function ProjectDetails({
     return <ProjectNotFound />;
   }
 
-  const seasonsLoaded = await supabase
-    .from("seasons")
-    .select(
-      "id, project_id, organization_id, position, boundary, episodes(id, season_id, organization_id, position, title, resolution, script, status, jobs(stage, status))",
-    )
-    .eq("project_id", projectId)
-    .order("position", { ascending: true });
+  const [seasonsLoaded, packsLoaded] = await Promise.all([
+    supabase
+      .from("seasons")
+      .select(
+        "id, project_id, organization_id, position, boundary, episodes(id, season_id, organization_id, position, title, resolution, script, status, jobs(stage, status))",
+      )
+      .eq("project_id", projectId)
+      .order("position", { ascending: true }),
+    supabase
+      .from("prompt_packs")
+      .select("id, name")
+      .eq("organization_id", member.organizationId)
+      .order("name")
+      .order("id"),
+  ]);
 
   const styleName = relatedName(row.visual_styles);
+  const promptPackId = typeof row.prompt_pack_id === "string" ? row.prompt_pack_id : null;
+  const promptPacks = packsLoaded.error
+    ? null
+    : ((packsLoaded.data ?? []) as Array<{ id: string; name: string }>).flatMap((pack) => {
+        if (typeof pack.id !== "string" || typeof pack.name !== "string") return [];
+        return [{ id: pack.id, name: pack.name }];
+      });
+  const packChoice =
+    promptPacks === null ? {} : { promptPacks, promptPackId };
 
   if (seasonsLoaded.error) {
     return (
@@ -187,6 +205,7 @@ async function ProjectDetails({
           episodeCount={0}
           projectId={row.id}
           seasonId={null}
+          {...packChoice}
         />
         <ProjectSectionTabs
           projectId={row.id}
@@ -255,6 +274,7 @@ async function ProjectDetails({
         episodeCount={episodes.length}
         projectId={row.id}
         seasonId={current?.id ?? null}
+        {...packChoice}
       />
       <ProjectSectionTabs
         projectId={row.id}

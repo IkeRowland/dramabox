@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { ApiError, requireMember } from "../../../../lib/auth/require-member";
 import { normalizeBannedWord } from "../../../../lib/settings/banned-word";
+import { mapPromptPackError, normalizePromptPack } from "../../../../lib/settings/prompt-pack";
 import { createClient } from "../../../../lib/supabase/server";
 
 const createOrganizationSchema = z.strictObject({
@@ -49,6 +50,21 @@ const addBannedWordSchema = z.strictObject({
 
 const removeBannedWordSchema = z.strictObject({
   wordId: z.uuid(),
+});
+
+const addPromptPackSchema = z.strictObject({
+  name: z.string(),
+  body: z.string(),
+});
+
+const editPromptPackSchema = z.strictObject({
+  packId: z.uuid(),
+  name: z.string(),
+  body: z.string(),
+});
+
+const deletePromptPackSchema = z.strictObject({
+  packId: z.uuid(),
 });
 
 export type SettingsActionState = {
@@ -464,5 +480,109 @@ export async function removeBannedWord(
   }
 
   revalidatePath("/settings");
+  return null;
+}
+
+export async function addPromptPack(
+  _previous: SettingsActionState,
+  formData: FormData,
+): Promise<SettingsActionState> {
+  const parsed = readForm(formData, addPromptPackSchema);
+  if (!parsed.ok) {
+    return {
+      message: zodMessage(parsed.error, "That action could not be completed.", {
+        name: "Enter a pack name.",
+        body: "Enter the pack text.",
+      }),
+    };
+  }
+
+  const normalized = normalizePromptPack(parsed.data.name, parsed.data.body);
+  if (!normalized.ok) {
+    return {
+      message: mapPromptPackError(normalized.code) ?? "That action could not be completed.",
+    };
+  }
+
+  const denied = await ownerFailure();
+  if (denied) return { message: denied };
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("create_prompt_pack", {
+    name: normalized.name,
+    body: normalized.body,
+  });
+  if (error) {
+    return { message: mapPromptPackError(error.message) ?? "That action could not be completed." };
+  }
+
+  revalidatePath("/settings");
+  revalidatePath("/projects", "layout");
+  return null;
+}
+
+export async function updatePromptPack(
+  _previous: SettingsActionState,
+  formData: FormData,
+): Promise<SettingsActionState> {
+  const parsed = readForm(formData, editPromptPackSchema);
+  if (!parsed.ok) {
+    return {
+      message: zodMessage(parsed.error, "That action could not be completed.", {
+        name: "Enter a pack name.",
+        body: "Enter the pack text.",
+      }),
+    };
+  }
+
+  const normalized = normalizePromptPack(parsed.data.name, parsed.data.body);
+  if (!normalized.ok) {
+    return {
+      message: mapPromptPackError(normalized.code) ?? "That action could not be completed.",
+    };
+  }
+
+  const denied = await ownerFailure();
+  if (denied) return { message: denied };
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("update_prompt_pack", {
+    pack_id: parsed.data.packId,
+    name: normalized.name,
+    body: normalized.body,
+  });
+  if (error) {
+    return { message: mapPromptPackError(error.message) ?? "That action could not be completed." };
+  }
+
+  revalidatePath("/settings");
+  revalidatePath("/projects", "layout");
+  return null;
+}
+
+export async function deletePromptPack(
+  _previous: SettingsActionState,
+  formData: FormData,
+): Promise<SettingsActionState> {
+  const parsed = readForm(formData, deletePromptPackSchema);
+  if (!parsed.ok) {
+    return {
+      message: zodMessage(parsed.error, "That action could not be completed.", {}),
+    };
+  }
+
+  const denied = await ownerFailure();
+  if (denied) return { message: denied };
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("delete_prompt_pack", {
+    pack_id: parsed.data.packId,
+  });
+  if (error) {
+    return { message: mapPromptPackError(error.message) ?? "That action could not be completed." };
+  }
+
+  revalidatePath("/settings");
+  revalidatePath("/projects", "layout");
   return null;
 }

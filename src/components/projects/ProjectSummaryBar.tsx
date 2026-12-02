@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AddEpisodeForm } from "../../app/(studio)/(chrome)/projects/[projectId]/add-episode-form";
+import { PromptPackChoice } from "../../app/(studio)/(chrome)/projects/[projectId]/set-prompt-pack-form";
 import { ArrowLeftIcon, CharactersIcon, EpisodesIcon, ScenesIcon } from "./icons";
 
 export function ProjectSummaryBar({
@@ -8,13 +9,18 @@ export function ProjectSummaryBar({
   episodeCount,
   projectId,
   seasonId,
+  promptPacks,
+  promptPackId = null,
 }: {
   name: string;
   styleName: string | null;
   episodeCount: number;
   projectId: string;
   seasonId: string | null;
+  promptPacks?: { id: string; name: string }[];
+  promptPackId?: string | null;
 }) {
+  const packs = promptPacks ?? [];
   return (
     <div className="flex flex-wrap items-center justify-between gap-4 rounded-card border border-border bg-raised px-5 py-4">
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
@@ -29,6 +35,9 @@ export function ProjectSummaryBar({
         <span className={styleName ? "text-sm font-medium text-accent" : "text-sm text-text-muted"}>
           {styleName ?? "Visual style unavailable"}
         </span>
+        {promptPacks ? (
+          <PromptPackChoice projectId={projectId} promptPackId={promptPackId} packs={packs} />
+        ) : null}
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
           <span className="inline-flex items-center gap-1">
             <CharactersIcon />

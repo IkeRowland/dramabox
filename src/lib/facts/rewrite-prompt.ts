@@ -20,9 +20,19 @@ export function sortFacts(facts: readonly Fact[]): Fact[] {
   return [...facts].sort(compareFacts);
 }
 
-export function rewritePrompt(rawText: string, facts: readonly Fact[]): string {
+export function rewritePrompt(
+  rawText: string,
+  facts: readonly Fact[],
+  packBody?: string | null,
+): string {
   const stillTrue = sortFacts(facts.filter((fact) => fact.stillTrue));
-  if (stillTrue.length === 0) return rawText;
-  const lines = stillTrue.map((fact) => `${fact.kind}: ${fact.subject}: ${fact.statement}`);
-  return `${rawText}\n\nStill true, do not contradict:\n${lines.join("\n")}`;
+  const story =
+    stillTrue.length === 0
+      ? rawText
+      : `${rawText}\n\nStill true, do not contradict:\n${stillTrue
+          .map((fact) => `${fact.kind}: ${fact.subject}: ${fact.statement}`)
+          .join("\n")}`;
+  const pack = typeof packBody === "string" ? packBody.trim() : "";
+  if (pack === "") return story;
+  return `${pack}\n\n${story}`;
 }

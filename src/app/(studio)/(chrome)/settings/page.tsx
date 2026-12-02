@@ -2,12 +2,16 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { SettingsCard, SettingsChrome } from "../../../../components/settings/SettingsChrome";
 import type { BannedWord } from "../../../../lib/domain/banned-word";
+import type { PromptPack } from "../../../../lib/domain/prompt-pack";
 import type { MemberRole, ThemeChoice } from "../../../../lib/domain/organization";
 import type { VisualStyle } from "../../../../lib/domain/project";
 import { settingsSection } from "../../../../lib/settings/chrome";
 import { isThemeChoice } from "../../../../lib/settings/theme";
 import { createClient } from "../../../../lib/supabase/server";
 import { AddBannedWordForm } from "./add-banned-word-form";
+import { AddPromptPackForm } from "./add-prompt-pack-form";
+import { DeletePromptPackForm } from "./delete-prompt-pack-form";
+import { EditPromptPackForm } from "./edit-prompt-pack-form";
 import { AddVisualStyleForm } from "./add-visual-style-form";
 import { CreateOrganizationForm } from "./create-organization-form";
 import { EditVisualStyleForm } from "./edit-visual-style-form";
@@ -131,7 +135,7 @@ async function SettingsContent() {
     );
   }
 
-  const [listed, stylesResult, wordsResult] = await Promise.all([
+  const [listed, stylesResult, wordsResult, packsResult] = await Promise.all([
     supabase.rpc("list_members"),
     supabase
       .from("visual_styles")
@@ -142,6 +146,12 @@ async function SettingsContent() {
       .select("id, organization_id, word, replacement")
       .eq("organization_id", membership.organization_id)
       .order("word"),
+    supabase
+      .from("prompt_packs")
+      .select("id, organization_id, name, body")
+      .eq("organization_id", membership.organization_id)
+      .order("name")
+      .order("id"),
   ]);
   const rows = (listed.data ?? []) as Array<{
     user_id: string;
@@ -210,11 +220,31 @@ async function SettingsContent() {
     ];
   });
 
+  const packRows = (packsResult.data ?? []) as Array<{
+    id: string;
+    organization_id: string;
+    name: string;
+    body: string;
+  }>;
+  const promptPacks: PromptPack[] = packRows.flatMap((row) => {
+    if (typeof row.id !== "string" || typeof row.name !== "string") return [];
+    if (typeof row.body !== "string") return [];
+    return [
+      {
+        id: row.id,
+        organizationId: row.organization_id,
+        name: row.name,
+        body: row.body,
+      },
+    ];
+  });
+
   const isOwner = membership.role === "owner";
   const membersSection = settingsSection("members");
   const generalSection = settingsSection("general");
   const stylesSection = settingsSection("visual-styles");
   const wordsSection = settingsSection("banned-words");
+  const packsSection = settingsSection("prompt-packs");
 
   return (
     <SettingsChrome>
@@ -342,6 +372,42 @@ async function SettingsContent() {
           </ul>
         )}
         {isOwner ? <AddBannedWordForm /> : null}
+      </SettingsCard>
+
+      <SettingsCard
+        id={packsSection.id}
+        title={packsSection.title}
+        description={packsSection.description}
+      >
+        {packsResult.error ? (
+          <p role="alert" className="text-sm text-text">
+            Prompt packs could not be loaded.
+          </p>
+        ) : promptPacks.length === 0 ? (
+          <p className="text-sm text-text-muted">No prompt packs yet.</p>
+        ) : (
+          <ul className="flex flex-col gap-6">
+            {promptPacks.map((entry) => (
+              <li key={entry.id} className="flex flex-col gap-3 border-b border-border pb-4">
+                <div className="flex flex-col gap-1">
+                  <p className="text-sm font-medium text-text">{entry.name}</p>
+                  <p className="text-sm text-text">{entry.body}</p>
+                </div>
+                {isOwner ? (
+                  <div className="flex flex-col gap-3">
+                    <EditPromptPackForm packId={entry.id} name={entry.name} body={entry.body} />
+                    <DeletePromptPackForm
+                      packId={entry.id}
+                      name={entry.name}
+                      actionLabel="Delete"
+                    />
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+        {isOwner ? <AddPromptPackForm submitLabel="Add pack" /> : null}
       </SettingsCard>
     </SettingsChrome>
   );
