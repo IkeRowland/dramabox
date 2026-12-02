@@ -1,6 +1,9 @@
 import { redirect } from "next/navigation";
 import { ApiError, requireMember } from "../../../../lib/auth/require-member";
 import type { Episode, Season } from "../../../../lib/domain/episode";
+import type { Fact } from "../../../../lib/domain/fact";
+import { mapFactRow } from "../../../../lib/facts/save-fact";
+import { sortFacts } from "../../../../lib/facts/rewrite-prompt";
 import { createClient } from "../../../../lib/supabase/server";
 
 export type LoadedEpisode = {
@@ -140,4 +143,26 @@ export async function loadRewriteJobs(
     }
   }
   return { statuses, recoverJobId };
+}
+
+export async function loadEpisodeFacts(
+  episodeId: string,
+  organizationId: string,
+): Promise<Fact[]> {
+  const supabase = await createClient();
+  const read = await supabase
+    .from("facts")
+    .select("id, episode_id, kind, subject, statement, still_true, source_episode_id")
+    .eq("episode_id", episodeId)
+    .eq("organization_id", organizationId);
+
+  if (read.error || !read.data) return [];
+
+  const facts: Fact[] = [];
+  for (const row of read.data) {
+    const fact = mapFactRow(row);
+    if (!fact) return [];
+    facts.push(fact);
+  }
+  return sortFacts(facts);
 }

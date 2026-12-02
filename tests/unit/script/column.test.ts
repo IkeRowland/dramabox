@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import { ScriptColumn } from "../../../src/components/script/ScriptColumn";
+import type { Fact } from "../../../src/lib/domain/fact";
 import {
   characterCount,
   characterCountLabel,
@@ -153,6 +154,7 @@ test("raw column shows stored text, the count, and disabled rewrite actions", ()
   expect(html).toContain(scriptActionDisabledSuffix.trim());
   expect(html).toContain("disabled");
   expect(html).not.toContain(rawEmptyStatus);
+  expect(html).not.toContain("No facts yet.");
   expect(html).not.toContain("huobao");
 });
 
@@ -211,6 +213,31 @@ test("rewrite shows an existing script and does not invent a block", () => {
   expect(html).not.toContain(`>${rewriteEmptySentence}<`);
   expect(html).not.toContain(stageBlocks.rewrite.reason);
   expect(html).not.toContain("Replaced the banned word");
+  expect(html).toContain("Saved");
+});
+
+test("a rewrite column shows a stored fact", () => {
+  const ada: Fact = {
+    id: "11111111-1111-4111-8111-111111111111",
+    episodeId: "episode-1",
+    kind: "motive",
+    subject: "Ada",
+    statement: "Ada wants the key.",
+    stillTrue: true,
+    sourceEpisodeId: "episode-1",
+  };
+  const html = renderToStaticMarkup(
+    createElement(ScriptColumn, {
+      mode: "rewrite",
+      text: "INT. ROOM",
+      revision: "fact",
+      episodeId: "episode-1",
+      rewritePhase: "finished",
+      facts: [ada],
+    }),
+  );
+  expect(html).toContain("Ada");
+  expect(html).toContain("Ada wants the key.");
 });
 
 test("script routes paint the column and do not write the episode", () => {
@@ -225,6 +252,7 @@ test("script routes paint the column and do not write the episode", () => {
   expect(script).toContain("episode.script");
   expect(script).toContain("BlockedRow");
   expect(script).toContain("isStageBlocked");
+  expect(script).toContain("loadEpisodeFacts");
 
   for (const source of [raw, script, column, copy]) {
     expect(source).not.toContain("huobao");

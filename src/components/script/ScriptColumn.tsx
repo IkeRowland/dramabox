@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "../../lib/api";
+import type { Fact } from "../../lib/domain/fact";
+import type { FactContradiction } from "../../lib/facts/contradiction";
 import type { RewritePhase } from "../../lib/jobs/quote";
 import {
   characterCountLabel,
@@ -33,12 +35,15 @@ import {
 import { ChevronRightIcon, RefreshIcon, UploadIcon } from "../studio/icons";
 import { PrimaryButton } from "../ui/PrimaryButton";
 import { SecondaryButton } from "../ui/SecondaryButton";
+import { FactLedger } from "./FactLedger";
 
 type ScriptColumnBase = {
   text: string;
   revision: string;
   children?: ReactNode;
   notice?: string;
+  facts?: Fact[];
+  contradiction?: FactContradiction | null;
 };
 
 type ScriptColumnProps =
@@ -66,6 +71,8 @@ export function ScriptColumn(props: ScriptColumnProps) {
       notice={props.notice}
       rewritePhase={props.mode === "rewrite" ? props.rewritePhase : "blocked"}
       recoverJobId={props.mode === "rewrite" ? (props.recoverJobId ?? null) : null}
+      facts={props.facts ?? []}
+      contradiction={props.contradiction ?? null}
     >
       {props.children}
     </ScriptColumnEditor>
@@ -79,6 +86,8 @@ function ScriptColumnEditor({
   notice = "",
   rewritePhase,
   recoverJobId,
+  facts = [],
+  contradiction = null,
   children,
 }: {
   mode: ScriptColumnMode;
@@ -87,6 +96,8 @@ function ScriptColumnEditor({
   notice?: string;
   rewritePhase: RewritePhase;
   recoverJobId: string | null;
+  facts?: Fact[];
+  contradiction?: FactContradiction | null;
   children?: ReactNode;
 }) {
   const titleId = useId();
@@ -326,7 +337,6 @@ function ScriptColumnEditor({
             {statusText}
           </p>
         ) : null}
-        {children ? <div className="shrink-0">{children}</div> : null}
         {showStart ? (
           <PrimaryButton className="self-start" data-script-action="start-rewrite" onClick={() => void startRewrite()}>
             {startRewriteLabel}
@@ -346,6 +356,10 @@ function ScriptColumnEditor({
           className="min-h-0 w-full flex-1 resize-none bg-transparent text-sm leading-relaxed text-text outline-none placeholder:text-text-faint"
         />
       </div>
+      {mode === "rewrite" && episodeId ? (
+        <FactLedger episodeId={episodeId} facts={facts} contradiction={contradiction} />
+      ) : null}
+      {children ? <div className="shrink-0">{children}</div> : null}
     </section>
   );
 }
