@@ -1,5 +1,4 @@
 import { Suspense } from "react";
-import Link from "next/link";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { PrimaryButton } from "../../../components/ui/PrimaryButton";
@@ -88,44 +87,6 @@ export async function AdminHome({
           <TextField id="period-to" name="to" label="To" type="date" defaultValue={period.to} />
           <PrimaryButton type="submit">Show period</PrimaryButton>
         </form>
-        <div className="flex flex-wrap gap-4">
-          <Link
-            href="/admin/jobs"
-            className="text-sm font-medium text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          >
-            Jobs
-          </Link>
-          <Link
-            href="/admin/audit"
-            className="text-sm font-medium text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          >
-            Audit
-          </Link>
-          <Link
-            href="/admin/accounts"
-            className="text-sm font-medium text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          >
-            Accounts
-          </Link>
-          <Link
-            href="/admin/billing"
-            className="text-sm font-medium text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          >
-            Billing
-          </Link>
-          <Link
-            href="/admin/models"
-            className="text-sm font-medium text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          >
-            Models
-          </Link>
-          <Link
-            href="/admin/providers"
-            className="text-sm font-medium text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          >
-            Providers
-          </Link>
-        </div>
       </section>
 
       {loadError || !home ? (

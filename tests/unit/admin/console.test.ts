@@ -11,8 +11,9 @@ const membership = readFileSync(
 );
 const page = readFileSync("src/app/(admin)/admin/page.tsx", "utf8");
 const layout = readFileSync("src/app/(admin)/admin/layout.tsx", "utf8");
+const chrome = readFileSync("src/components/admin/AdminChrome.tsx", "utf8");
 const header = readFileSync("src/components/studio/HeaderNav.tsx", "utf8");
-const chrome = readFileSync("src/app/(studio)/(chrome)/layout.tsx", "utf8");
+const studioChrome = readFileSync("src/app/(studio)/(chrome)/layout.tsx", "utf8");
 const guard = readFileSync("src/lib/auth/require-platform-admin.ts", "utf8");
 const settings = readFileSync("src/app/(studio)/(chrome)/settings/page.tsx", "utf8");
 
@@ -34,13 +35,20 @@ test("the platform grant is not a membership role and the migration names no per
 });
 
 test("the console is an admin frame and the studio link follows the grant", () => {
-  expect(layout).toContain(">Admin<");
-  expect(layout).toContain('href="/projects"');
+  expect(layout).toContain("GlobalHeader");
+  expect(layout).toContain("showAdmin");
+  expect(layout).toContain("AdminChrome");
   expect(layout).toContain('redirectTo = "/sign-in"');
   expect(layout).toContain('redirectTo = "/projects"');
   expect(layout).toContain("if (redirectTo) redirect(redirectTo);");
   expect(layout).not.toContain("SettingsChrome");
   expect(layout).not.toContain("SettingsCard");
+  expect(chrome).toContain('aria-label="Admin"');
+  expect(chrome).toContain(">Admin<");
+  expect(chrome).toContain('href: "/admin/jobs"');
+  expect(chrome).toContain('href: "/admin/billing"');
+  expect(chrome).toContain('href: "/admin/providers"');
+  expect(chrome).toContain("w-[220px]");
   expect(page).toContain("Operations");
   expect(page).toContain("admin.email");
   expect(page).toContain("New users");
@@ -50,8 +58,6 @@ test("the console is an admin frame and the studio link follows the grant", () =
   expect(page).toContain("Provider cost");
   expect(page).toContain("Credit charges");
   expect(page).toContain("No webhook receipts yet.");
-  expect(page).toContain('href="/admin/billing"');
-  expect(page).toContain('href="/admin/providers"');
   expect(page).not.toContain("SettingsChrome");
   expect(page).not.toContain("SettingsCard");
   expect(page).not.toContain("provider key");
@@ -59,8 +65,8 @@ test("the console is an admin frame and the studio link follows the grant", () =
   expect(header).toContain('href="/admin"');
   expect(header).toContain("showAdmin");
   expect(header).toContain("{showAdmin ? (");
-  expect(chrome).toContain("hasPlatformAdminGrant");
-  expect(chrome).toContain("showAdmin={showAdmin}");
+  expect(studioChrome).toContain("hasPlatformAdminGrant");
+  expect(studioChrome).toContain("showAdmin={showAdmin}");
   expect(guard).not.toContain('role === "owner"');
   expect(guard).toContain("is_platform_admin");
   expect(settings).not.toContain("provider key");
