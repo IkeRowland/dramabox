@@ -1,5 +1,9 @@
-import type { ReactNode } from "react";
-import { SecondaryButton } from "../ui/SecondaryButton";
+"use client";
+
+import { useRef, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import type { ExtractKind } from "../../lib/domain/job";
+import { api } from "../../lib/api";
 import {
   addAssetDisabledSuffix,
   addAssetLabel,
@@ -7,54 +11,319 @@ import {
   assetGroups,
   assetTitle,
   assetToolbar,
+  buildPromptLabel,
+  buildingPromptStatus,
   cardActionDisabledSuffix,
   emptyField,
+  extractingStatus,
   generateAssetLabel,
   groupCountLabel,
-  readyTotalLabel,
+  readyTotalText,
   uploadAssetLabel,
   type AssetGroupIcon,
+  type LinkedAsset,
 } from "../../lib/assets/production";
+import { StatusChip } from "../ui/StatusChip";
+import { SecondaryButton } from "../ui/SecondaryButton";
 
-export function AssetProduction({ children }: { children?: ReactNode }) {
+const reextractKind: Record<string, ExtractKind> = {
+  "Re-extract characters": "character",
+  "Re-extract scenes": "scene",
+  "Re-extract props": "prop",
+};
+
+const groupKind: Record<(typeof assetGroups)[number]["id"], ExtractKind> = {
+  characters: "character",
+  scenes: "scene",
+  props: "prop",
+};
+
+function shown(value: string | undefined): string {
+  if (typeof value !== "string" || value.trim() === "") return emptyField;
+  return value;
+}
+
+function contradictionText(value: string | undefined): string | null {
+  if (typeof value !== "string" || !value.startsWith("This extraction contradicts")) return null;
+  return value;
+}
+
+function thrownMessage(error: unknown): string | null {
+  if (typeof error === "object" && error !== null && "error" in error) {
+    const body = (error as { error?: { message?: unknown } }).error;
+    if (body && typeof body.message === "string" && body.message.trim() !== "") {
+      return body.message;
+    }
+  }
+  return null;
+}
+
+export function AssetProduction({
+  children,
+  scriptLocked = false,
+  projectId = "",
+  episodeId = "",
+  assets = [],
+  openKinds = [],
+  openPromptIds = [],
+  contradictions = {},
+}: {
+  children?: ReactNode;
+  scriptLocked?: boolean;
+  projectId?: string;
+  episodeId?: string;
+  assets?: readonly LinkedAsset[];
+  openKinds?: readonly ExtractKind[];
+  openPromptIds?: readonly string[];
+  contradictions?: Partial<Record<ExtractKind, string>>;
+}) {
+  const total = assets.length;
   return (
     <section data-asset-production className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-baseline gap-3">
           <h1 className="text-base font-bold text-text">{assetTitle}</h1>
-          <p className="text-sm text-text-muted tabular-nums">{readyTotalLabel}</p>
+          <p className="text-sm text-text-muted tabular-nums">{readyTotalText(total)}</p>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {assetToolbar.map((action) => (
-            <DisabledPill
-              key={action.label}
-              label={action.label}
-              suffix={assetActionDisabledSuffix}
-              tone={action.accent ? "accent" : "default"}
-            />
-          ))}
-        </div>
+        {scriptLocked ? (
+          <ExtractToolbar
+            projectId={projectId}
+            episodeId={episodeId}
+            openKinds={openKinds}
+          />
+        ) : (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {assetToolbar.map((action) => (
+              <DisabledPill
+                key={action.label}
+                label={action.label}
+                suffix={assetActionDisabledSuffix}
+                tone={action.accent ? "accent" : "default"}
+              />
+            ))}
+          </div>
+        )}
       </div>
-      {assetGroups.map((group, index) => (
-        <section key={group.id} aria-labelledby={`asset-group-${group.id}`} className="flex flex-col gap-3">
-          <div className="flex items-center gap-2">
-            <h2 id={`asset-group-${group.id}`} className="text-sm font-bold text-text">
-              {group.label}
-            </h2>
-            <p className="text-sm text-text-muted tabular-nums">{groupCountLabel}</p>
-            <DisabledPill
-              label={addAssetLabel}
-              suffix={` for ${group.label}${addAssetDisabledSuffix}`}
-              compact
-            />
-          </div>
-          {index === 0 && children ? <div>{children}</div> : null}
-          <div className="grid grid-cols-4 gap-4">
-            <EmptyAssetCard id={group.id} label={group.label} icon={group.icon} />
-          </div>
-        </section>
-      ))}
+      {assetGroups.map((group, index) => {
+        const kind = groupKind[group.id];
+        const linked = assets.filter((asset) => asset.kind === kind);
+        const note = contradictionText(contradictions[kind]);
+        return (
+          <section key={group.id} aria-labelledby={`asset-group-${group.id}`} className="flex flex-col gap-3">
+            <div className="flex items-center gap-2">
+              <h2 id={`asset-group-${group.id}`} className="text-sm font-bold text-text">
+                {group.label}
+              </h2>
+              <p className="text-sm text-text-muted tabular-nums">
+                {linked.length === 0 ? groupCountLabel : String(linked.length)}
+              </p>
+              <DisabledPill
+                label={addAssetLabel}
+                suffix={` for ${group.label}${addAssetDisabledSuffix}`}
+                compact
+              />
+            </div>
+            {note ? <p className="text-sm text-text">{note}</p> : null}
+            {index === 0 && children ? <div>{children}</div> : null}
+            <div className="grid grid-cols-4 gap-4">
+              {linked.length === 0 ? (
+                <EmptyAssetCard id={group.id} label={group.label} icon={group.icon} />
+              ) : (
+                linked.map((asset) => (
+                  <AssetCard
+                    key={asset.id}
+                    asset={asset}
+                    label={group.label}
+                    icon={group.icon}
+                    scriptLocked={scriptLocked}
+                    projectId={projectId}
+                    episodeId={episodeId}
+                    building={openPromptIds.includes(asset.id)}
+                  />
+                ))
+              )}
+            </div>
+          </section>
+        );
+      })}
     </section>
+  );
+}
+
+function ExtractToolbar({
+  projectId,
+  episodeId,
+  openKinds,
+}: {
+  projectId: string;
+  episodeId: string;
+  openKinds: readonly ExtractKind[];
+}) {
+  const router = useRouter();
+  const sending = useRef<Record<ExtractKind, boolean>>({
+    character: false,
+    scene: false,
+    prop: false,
+  });
+  const [errors, setErrors] = useState<Partial<Record<ExtractKind, string>>>({});
+
+  async function start(kind: ExtractKind) {
+    if (projectId === "" || episodeId === "" || sending.current[kind]) return;
+    if (openKinds.includes(kind)) return;
+    sending.current[kind] = true;
+    setErrors((current) => ({ ...current, [kind]: "" }));
+    try {
+      await api<{ jobId: string }>(`/api/projects/${projectId}/extract`, {
+        method: "POST",
+        body: JSON.stringify({ episodeId, kind }),
+      });
+      router.refresh();
+    } catch (error) {
+      const message = thrownMessage(error);
+      if (message) setErrors((current) => ({ ...current, [kind]: message }));
+    } finally {
+      sending.current[kind] = false;
+    }
+  }
+
+  return (
+    <div className="flex flex-col items-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {assetToolbar.map((action) => {
+          const kind = reextractKind[action.label];
+          if (!kind) {
+            return (
+              <DisabledPill
+                key={action.label}
+                label={action.label}
+                suffix={assetActionDisabledSuffix}
+                tone={action.accent ? "accent" : "default"}
+              />
+            );
+          }
+          const open = openKinds.includes(kind);
+          return (
+            <SecondaryButton
+              key={action.label}
+              disabled={open}
+              aria-disabled={open ? "true" : undefined}
+              className={open ? "cursor-not-allowed" : undefined}
+              onClick={() => void start(kind)}
+            >
+              {action.label}
+            </SecondaryButton>
+          );
+        })}
+      </div>
+      {(["character", "scene", "prop"] as const).map((kind) => {
+        const open = openKinds.includes(kind);
+        const error = errors[kind];
+        const line = open ? extractingStatus(kind) : error && error.trim() !== "" ? error : "";
+        if (line === "") return null;
+        return (
+          <p key={kind} role="status" className="text-sm text-text">
+            {line}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+function AssetCard({
+  asset,
+  label,
+  icon,
+  scriptLocked,
+  projectId,
+  episodeId,
+  building,
+}: {
+  asset: LinkedAsset;
+  label: string;
+  icon: AssetGroupIcon;
+  scriptLocked: boolean;
+  projectId: string;
+  episodeId: string;
+  building: boolean;
+}) {
+  const router = useRouter();
+  const sending = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const role = asset.kind === "scene" ? "Scene" : shown(asset.kind === "character" ? asset.facts.role : asset.facts.type);
+  const first = shown(asset.kind === "character" ? asset.facts.appearance : asset.facts.description);
+  const second =
+    asset.kind === "prop"
+      ? shown(asset.facts.rank) === emptyField
+        ? emptyField
+        : `Rank ${asset.facts.rank.trim()}`
+      : shown(asset.kind === "character" ? asset.facts.styling : asset.facts.lighting);
+  const closed = building || pending;
+  const line = building ? buildingPromptStatus : error.trim() !== "" ? error : "";
+
+  async function start() {
+    if (!scriptLocked || projectId === "" || episodeId === "" || sending.current || building) return;
+    sending.current = true;
+    setPending(true);
+    setError("");
+    try {
+      await api<{ jobId: string }>(`/api/projects/${projectId}/still-prompt`, {
+        method: "POST",
+        body: JSON.stringify({ episodeId, assetId: asset.id }),
+      });
+      router.refresh();
+    } catch (caught) {
+      const message = thrownMessage(caught);
+      if (message) setError(message);
+    } finally {
+      sending.current = false;
+      setPending(false);
+    }
+  }
+
+  return (
+    <article className="min-w-0 rounded-card border border-border bg-raised p-3">
+      <div className="relative flex aspect-video items-center justify-center rounded-control bg-raised-2 text-text-faint">
+        <div className="absolute top-2 left-2">
+          <StatusChip status="pending" />
+        </div>
+        <GroupIcon icon={icon} />
+      </div>
+      <p className="mt-3 truncate text-sm font-bold text-text">{asset.name}</p>
+      <p className="truncate text-xs text-text-muted">{role}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {scriptLocked ? (
+          <SecondaryButton
+            size="compact"
+            disabled={closed}
+            aria-disabled={closed ? "true" : undefined}
+            className={closed ? "cursor-not-allowed" : undefined}
+            onClick={() => void start()}
+          >
+            {buildPromptLabel}
+          </SecondaryButton>
+        ) : null}
+        <DisabledPill
+          label={generateAssetLabel}
+          suffix={` for ${label}${cardActionDisabledSuffix}`}
+          compact
+        />
+        <DisabledPill
+          label={uploadAssetLabel}
+          suffix={` for ${label}${cardActionDisabledSuffix}`}
+          compact
+        />
+      </div>
+      {line !== "" ? (
+        <p role="status" className="mt-2 text-sm text-text">
+          {line}
+        </p>
+      ) : null}
+      <p className="mt-3 text-xs text-text-faint">{first}</p>
+      <p className="text-xs text-text-faint">{second}</p>
+      <p className="truncate text-xs text-text-faint">{shown(asset.prompt)}</p>
+    </article>
   );
 }
 

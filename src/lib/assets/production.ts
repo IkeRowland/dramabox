@@ -1,5 +1,30 @@
+import type { ExtractKind } from "../domain/job";
+
 export const assetTitle = "Asset production";
 export const readyTotalLabel = "0/0 ready";
+
+export type LinkedAsset = {
+  id: string;
+  kind: ExtractKind;
+  name: string;
+  facts: Record<string, string>;
+  prompt: string;
+};
+
+export const buildPromptLabel = "Build prompt";
+export const buildingPromptStatus = "Building the still prompt.";
+
+export function readyTotalText(linkedCount: number): string {
+  const count = Number.isFinite(linkedCount) && linkedCount > 0 ? Math.trunc(linkedCount) : 0;
+  if (count === 0) return readyTotalLabel;
+  return `0/${count} ready`;
+}
+
+export function extractingStatus(kind: ExtractKind): string {
+  if (kind === "character") return "Extracting characters.";
+  if (kind === "scene") return "Extracting scenes.";
+  return "Extracting props.";
+}
 export const emptyField = "—";
 export const groupCountLabel = "0";
 export const addAssetLabel = "Add";

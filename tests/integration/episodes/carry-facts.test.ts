@@ -209,8 +209,9 @@ test.skipIf(missing.length > 0)(
     const episode1Id = first?.id ?? "";
     const organizationId = first?.organization_id ?? "";
 
-    const assets = await member.from("assets").select("id").limit(1);
-    expect(assets.error).not.toBeNull();
+    const assets = await member.from("assets").select("id").eq("project_id", projectId);
+    expect(assets.error).toBeNull();
+    expect(assets.data ?? []).toEqual([]);
 
     const debitsBefore = await countDebits(member, organizationId);
     const motive = await member.rpc("save_episode_fact", {

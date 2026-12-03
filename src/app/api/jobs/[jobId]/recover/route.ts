@@ -86,7 +86,9 @@ export async function POST(
     return apiError(404, "forbidden", "That episode could not be found.");
   }
 
-  if (row.stage !== "rewrite" || row.status !== "recoverable") {
+  const recoverableStage =
+    row.stage === "rewrite" || row.stage === "extract" || row.stage === "prompt" || row.stage === "storyboard";
+  if (!recoverableStage || row.status !== "recoverable") {
     return apiError(409, "validation", "That job cannot be recovered.");
   }
 

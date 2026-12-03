@@ -72,6 +72,15 @@ test("raw autosave uses the saved-state words and an 800ms delay", () => {
   expect(skipRewriteCopiedStatus).toBe("Raw text was copied into the script.");
 });
 
+test("skip copies raw text and the skip path has no shooting-script heading", () => {
+  expect(skipRewriteCopiedStatus).toBe("Raw text was copied into the script.");
+  const route = readFileSync("src/app/api/episodes/[episodeId]/script/route.ts", "utf8");
+  const copy = readFileSync("src/lib/script/column.ts", "utf8");
+  expect(route).not.toContain("rewritePrompt");
+  expect(route).not.toContain("## S01");
+  expect(copy).not.toContain("## S01");
+});
+
 function buttonMarkup(html: string, action: string): string {
   const matched = html.match(
     new RegExp(`<button\\b(?=[^>]*data-script-action="${action}")[^>]*>[\\s\\S]*?</button>`),

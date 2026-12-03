@@ -94,12 +94,13 @@ export function TasksDrawer({
                 <ul className="flex flex-col">
                   {jobs.map((job) => (
                     <li key={job.id} className="border-b border-border py-3 last:border-b-0">
-                      <p className="text-sm font-medium text-text">{jobStageLabel(job.stage)}</p>
+                      <p className="text-sm font-medium text-text">{jobStageLabel(job.stage, job.extractKind)}</p>
                       <p className={`text-sm ${statusClass(job.status)}`}>{jobStatusWord(job.status)}</p>
                       {job.failureReason !== null && job.failureReason.trim() !== "" ? (
                         <p className="text-sm text-text-muted">{job.failureReason}</p>
                       ) : null}
-                      {job.stage === "rewrite" && job.status === "recoverable" ? (
+                      {(job.stage === "rewrite" || job.stage === "extract" || job.stage === "prompt" || job.stage === "storyboard") &&
+                      job.status === "recoverable" ? (
                         <SecondaryButton className="mt-2" onClick={() => void recover(job.id)}>
                           {recoverRewriteLabel}
                         </SecondaryButton>

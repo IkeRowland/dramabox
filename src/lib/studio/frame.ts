@@ -1,4 +1,4 @@
-import type { JobStage, JobStatus } from "../domain/job";
+import type { ExtractKind, JobStage, JobStatus } from "../domain/job";
 
 export type FrameStagePath = "/raw" | "/script" | "/assets" | "/shots" | "/merge";
 
@@ -74,6 +74,8 @@ const jobStageLabels: Record<JobStage, string> = {
   lipsync: "Lip-sync",
   ingest: "Ingest",
   merge: "Merge",
+  prompt: "Still prompt",
+  storyboard: "Storyboard",
 };
 
 const jobStatusWords: Record<JobStatus, string> = {
@@ -199,7 +201,14 @@ export function sandboxPillLabel(sum: number | null): string {
   return `Sandbox ${sum}`;
 }
 
-export function jobStageLabel(stage: JobStage): string {
+export function jobStageLabel(stage: JobStage, extractKind?: ExtractKind | null): string {
+  if (stage === "extract") {
+    if (extractKind === "character") return "Extract characters";
+    if (extractKind === "scene") return "Extract scenes";
+    if (extractKind === "prop") return "Extract props";
+    return "Extract";
+  }
+  if (stage === "prompt") return "Still prompt";
   return jobStageLabels[stage];
 }
 

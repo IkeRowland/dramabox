@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { AssetProduction } from "../../../src/components/assets/AssetProduction";
 import { stageBlocks } from "../../../src/components/studio/stage-blocks";
 import {
@@ -10,12 +10,32 @@ import {
   assetGroups,
   assetTitle,
   assetToolbar,
+  buildPromptLabel,
+  buildingPromptStatus,
   cardActionDisabledSuffix,
   emptyField,
   generateAssetLabel,
   readyTotalLabel,
+  readyTotalText,
   uploadAssetLabel,
 } from "../../../src/lib/assets/production";
+import { jobStageLabel } from "../../../src/lib/studio/frame";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    refresh() {
+      return undefined;
+    },
+  }),
+}));
+
+function buttons(html: string): string[] {
+  return html.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
+}
+
+function buttonWith(html: string, label: string): string {
+  return buttons(html).find((button) => button.includes(`>${label}`) || button.includes(`>${label}<`)) ?? "";
+}
 
 test("asset production copy matches the empty studio", () => {
   expect(assetTitle).toBe("Asset production");
@@ -64,8 +84,106 @@ test("empty asset production keeps the toolbar, three dashed cards, and the link
   expect(html).toContain(cardActionDisabledSuffix);
   expect(html).toContain(emptyField);
   expect(html).toContain("disabled");
+  expect(html).not.toContain(buildPromptLabel);
   expect(html).not.toContain("huobao");
   expect(html).not.toContain("Shot 01");
+});
+
+test("a locked asset list shows the linked character and keeps generate closed", () => {
+  const reason = "This extraction contradicts Ada: Ada wears a grey coat. The fact was not changed.";
+  const html = renderToStaticMarkup(
+    createElement(AssetProduction, {
+      scriptLocked: true,
+      projectId: "project-1",
+      episodeId: "episode-1",
+      assets: [
+        {
+          id: "asset-1",
+          kind: "character",
+          name: "Lin Xiaoyu",
+          facts: {
+            role: "protagonist",
+            appearance: "A calm face.",
+            styling: "A grey coat.",
+          },
+          prompt: "",
+        },
+      ],
+      contradictions: { character: reason },
+    }),
+  );
+
+  expect(html).toContain("Lin Xiaoyu");
+  expect(html).toContain("protagonist");
+  expect(html).toContain(reason);
+  expect(html).toContain(readyTotalText(1));
+  expect(html).not.toContain("The script is not locked.");
+  expect(html).not.toContain('data-empty-card="characters"');
+  expect(buttonWith(html, "Re-extract characters")).not.toContain('aria-disabled="true"');
+  expect(buttonWith(html, "Re-extract scenes")).not.toContain('aria-disabled="true"');
+  expect(buttonWith(html, "Re-extract props")).not.toContain('aria-disabled="true"');
+  expect(buttonWith(html, "Batch characters")).toContain('aria-disabled="true"');
+  expect(buttonWith(html, "Add")).toContain('aria-disabled="true"');
+  expect(buttonWith(html, generateAssetLabel)).toContain('aria-disabled="true"');
+  expect(buttonWith(html, uploadAssetLabel)).toContain('aria-disabled="true"');
+  expect(readyTotalText(1)).toBe("0/1 ready");
+  expect(jobStageLabel("extract", "character")).toBe("Extract characters");
+});
+
+test("an unlocked asset surface keeps extraction closed", () => {
+  const html = renderToStaticMarkup(
+    createElement(
+      AssetProduction,
+      { scriptLocked: false },
+      createElement("p", null, stageBlocks.assets.reason),
+    ),
+  );
+  expect(html).toContain("The script is not locked.");
+  expect(html).not.toContain(buildPromptLabel);
+  expect(buttonWith(html, "Re-extract characters")).toContain('aria-disabled="true"');
+});
+
+test("a locked card shows the stored prompt and can build one still prompt", () => {
+  const asset = {
+    id: "asset-1",
+    kind: "character" as const,
+    name: "Lin Xiaoyu",
+    facts: {
+      role: "protagonist",
+      appearance: "A narrow face.",
+      styling: "A grey coat.",
+    },
+    prompt: "Ink wash. A front-face close-up.",
+  };
+  const html = renderToStaticMarkup(
+    createElement(AssetProduction, {
+      scriptLocked: true,
+      projectId: "project-1",
+      episodeId: "episode-1",
+      assets: [asset],
+    }),
+  );
+
+  expect(html).toContain("Ink wash. A front-face close-up.");
+  expect(html).toContain(buildPromptLabel);
+  expect(buttonWith(html, buildPromptLabel)).not.toContain('aria-disabled="true"');
+  expect(buttonWith(html, generateAssetLabel)).toContain('aria-disabled="true"');
+  expect(buttonWith(html, uploadAssetLabel)).toContain('aria-disabled="true"');
+  expect(html).not.toContain("The script is not locked.");
+  expect(jobStageLabel("prompt")).toBe("Still prompt");
+
+  const building = renderToStaticMarkup(
+    createElement(AssetProduction, {
+      scriptLocked: true,
+      projectId: "project-1",
+      episodeId: "episode-1",
+      assets: [asset],
+      openPromptIds: ["asset-1"],
+    }),
+  );
+  expect(building).toContain(buildingPromptStatus);
+  expect(buildingPromptStatus).toBe("Building the still prompt.");
+  expect(buttonWith(building, buildPromptLabel)).toContain('aria-disabled="true"');
 });
 
 test("asset routes paint the groups and do not start extraction", () => {

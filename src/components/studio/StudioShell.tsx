@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { Episode } from "../../lib/domain/episode";
-import type { Job, JobStage, JobStatus, LedgerEntry } from "../../lib/domain/job";
+import type { ExtractKind, Job, JobStage, JobStatus, LedgerEntry } from "../../lib/domain/job";
 import { available } from "../../lib/ledger/available";
 import {
   byNewest,
@@ -30,6 +30,8 @@ const jobStages: readonly JobStage[] = [
   "lipsync",
   "ingest",
   "merge",
+  "prompt",
+  "storyboard",
 ];
 
 const jobStatuses: readonly JobStatus[] = [
@@ -67,6 +69,8 @@ type JobRow = {
   failure_code: string | null;
   failure_reason: string | null;
   provider_billed: boolean;
+  extract_kind: string | null;
+  asset_id: unknown;
   created_at: string;
 };
 
@@ -84,6 +88,10 @@ function isLedgerKind(value: string): value is LedgerEntry["kind"] {
 
 function isBalanceKind(value: string): value is LedgerEntry["balanceKind"] {
   return value === "sandbox" || value === "live";
+}
+
+function isExtractKind(value: string): value is ExtractKind {
+  return value === "character" || value === "scene" || value === "prop";
 }
 
 function finiteNumber(value: unknown): number | null {
@@ -152,13 +160,31 @@ function mapJobs(rows: JobRow[]): Job[] | null {
     if (creditCharge === null || typeof row.provider_billed !== "boolean") return null;
     const amountUsd = row.amount_usd === null ? null : finiteNumber(row.amount_usd);
     if (row.amount_usd !== null && amountUsd === null) return null;
+    let extractKind: ExtractKind | null = null;
+    if (row.extract_kind == null) {
+      extractKind = null;
+    } else if (typeof row.extract_kind === "string" && isExtractKind(row.extract_kind)) {
+      extractKind = row.extract_kind;
+    } else {
+      return null;
+    }
+    let assetId: string | null = null;
+    if (row.asset_id == null) {
+      assetId = null;
+    } else if (typeof row.asset_id === "string") {
+      assetId = row.asset_id;
+    } else {
+      return null;
+    }
     jobs.push({
       id: row.id,
       organizationId: row.organization_id,
       episodeId: row.episode_id,
       shotId: row.shot_id,
+      assetId,
       stage: row.stage,
       status: row.status,
+      extractKind,
       muapiRequestId: row.muapi_request_id,
       amountUsd,
       creditCharge,
@@ -195,7 +221,7 @@ export async function StudioShell({
     supabase
       .from("jobs")
       .select(
-        "id, organization_id, episode_id, shot_id, stage, status, muapi_request_id, amount_usd, credit_charge, balance_kind, output_path, failure_code, failure_reason, provider_billed, created_at",
+        "id, organization_id, episode_id, shot_id, stage, status, muapi_request_id, amount_usd, credit_charge, balance_kind, output_path, failure_code, failure_reason, provider_billed, extract_kind, asset_id, created_at",
       )
       .eq("episode_id", episode.id)
       .eq("organization_id", episode.organizationId)

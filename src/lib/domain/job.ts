@@ -1,17 +1,21 @@
 export type JobStage =
   | "rewrite" | "extract" | "sheet" | "still" | "motion"
-  | "video" | "voice" | "lipsync" | "ingest" | "merge";
+  | "video" | "voice" | "lipsync" | "ingest" | "merge" | "prompt" | "storyboard";
 
 export type JobStatus =
   | "queued" | "running" | "succeeded" | "failed" | "blocked" | "recoverable";
+
+export type ExtractKind = "character" | "scene" | "prop";
 
 export interface Job {
   id: string;
   organizationId: string;
   episodeId: string | null;
   shotId: string | null;
+  assetId: string | null;
   stage: JobStage;
   status: JobStatus;
+  extractKind: ExtractKind | null;
   muapiRequestId: string | null;
   amountUsd: number | null;
   creditCharge: number;

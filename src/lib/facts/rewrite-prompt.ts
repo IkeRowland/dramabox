@@ -20,19 +20,33 @@ export function sortFacts(facts: readonly Fact[]): Fact[] {
   return [...facts].sort(compareFacts);
 }
 
+const shootingScriptFormat = [
+  "Write a shooting script of scene headings, action paragraphs, and dialogue.",
+  "A heading is ## S01 | INT · Location | Dusk or the same shape with EXT.",
+  "Scene numbers start at S01 and rise by one with no gaps.",
+  "The time of day is a specific period, such as dusk or late night.",
+  "Action is what a viewer can see.",
+  "Write no shot size, angle, or camera move.",
+  "Dialogue is CharacterName: (state) line.",
+  "Turn inner thought into an action, an expression, or a narration line.",
+  "Each scene plays for about 30 to 60 seconds.",
+  "Keep the plot and the character relationships in the raw text.",
+  "Split long prose into short scenes.",
+  "A character keeps one way of speaking.",
+  "Add no scene, reversal, humiliation, or rescue that the raw text does not contain.",
+].join("\n");
+
 export function rewritePrompt(
   rawText: string,
   facts: readonly Fact[],
   packBody?: string | null,
 ): string {
   const stillTrue = sortFacts(facts.filter((fact) => fact.stillTrue));
-  const story =
-    stillTrue.length === 0
-      ? rawText
-      : `${rawText}\n\nStill true, do not contradict:\n${stillTrue
-          .map((fact) => `${fact.kind}: ${fact.subject}: ${fact.statement}`)
-          .join("\n")}`;
   const pack = typeof packBody === "string" ? packBody.trim() : "";
-  if (pack === "") return story;
-  return `${pack}\n\n${story}`;
+  const format = pack === "" ? shootingScriptFormat : `${pack}\n\n${shootingScriptFormat}`;
+  const story = `${format}\n\n${rawText}`;
+  if (stillTrue.length === 0) return story;
+  return `${story}\n\nStill true, do not contradict:\n${stillTrue
+    .map((fact) => `${fact.kind}: ${fact.subject}: ${fact.statement}`)
+    .join("\n")}`;
 }

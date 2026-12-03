@@ -1,0 +1,306 @@
+import { canonicalName } from "../assets/extract-bind";
+import { buildShotPrompt } from "../prompts/build";
+
+export type StoryboardAssetRef = {
+  id: string;
+  name: string;
+};
+
+export type StoryboardLine = {
+  speakerAssetId: string;
+  text: string;
+};
+
+export type StoryboardSegment = {
+  sceneAssetId: string;
+  characterAssetIds: string[];
+  propAssetIds: string[];
+  shotType: string;
+  cameraAngle: string;
+  cameraMovement: string;
+  atmosphere: string;
+  description: string;
+  durationMs: number;
+  lines: StoryboardLine[];
+};
+
+type BoundSpeaker = {
+  asset: StoryboardAssetRef;
+  text: string;
+};
+
+type Piece = {
+  pictures: string[];
+  lines: BoundSpeaker[];
+};
+
+const blockKeys = new Set([
+  "Scene",
+  "Characters",
+  "Props",
+  "Shot type",
+  "Camera angle",
+  "Camera movement",
+  "Duration",
+  "Atmosphere",
+  "Sub-shot",
+  "Picture",
+  "Line",
+  "Cut",
+]);
+
+function collapsedName(value: string): string {
+  return canonicalName(value).replace(/\s+/g, " ").trim();
+}
+
+function indexAssets(assets: readonly StoryboardAssetRef[]): Map<string, StoryboardAssetRef> {
+  const index = new Map<string, StoryboardAssetRef>();
+  for (const asset of assets) {
+    const key = collapsedName(asset.name);
+    if (key === "" || index.has(key)) continue;
+    index.set(key, asset);
+  }
+  return index;
+}
+
+function splitNames(value: string): string[] {
+  return value
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part !== "");
+}
+
+function bindNames(value: string, index: Map<string, StoryboardAssetRef>): StoryboardAssetRef[] {
+  const bound: StoryboardAssetRef[] = [];
+  for (const name of splitNames(value)) {
+    const asset = index.get(collapsedName(name));
+    if (!asset || bound.some((item) => item.id === asset.id)) continue;
+    bound.push(asset);
+  }
+  return bound;
+}
+
+function parseSpoken(
+  value: string,
+  script: string,
+  characters: Map<string, StoryboardAssetRef>,
+): BoundSpeaker | null {
+  const match = /^(.+?) says: "([^"]*)"$/.exec(value.trim());
+  if (!match) return null;
+  const text = match[2];
+  if (text === "") return null;
+  if (!script.includes(text)) return null;
+  const asset = characters.get(collapsedName(match[1]));
+  if (!asset) return null;
+  return { asset, text };
+}
+
+function readKey(line: string): { key: string; value: string } | null {
+  const index = line.indexOf(":");
+  if (index <= 0) return null;
+  return { key: line.slice(0, index).trim(), value: line.slice(index + 1).trim() };
+}
+
+function blocks(modelText: string): string[][] {
+  const lines = modelText.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+  const result: string[][] = [];
+  let current: string[] | null = null;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (line === "") continue;
+    if (/^Segment:\s*\d+\s*$/.test(line)) {
+      if (current) result.push(current);
+      current = [];
+      continue;
+    }
+    if (!current) continue;
+    current.push(line);
+  }
+  if (current) result.push(current);
+  return result;
+}
+
+function piecesFrom(lines: readonly string[], script: string, characters: Map<string, StoryboardAssetRef>): {
+  scenes: string[];
+  characterLine: string;
+  propLine: string;
+  shotType: string;
+  cameraAngle: string;
+  cameraMovement: string;
+  atmosphere: string;
+  duration: number | null;
+  pieces: Piece[];
+} {
+  const scenes: string[] = [];
+  let characterLine = "";
+  let propLine = "";
+  let shotType = "";
+  let cameraAngle = "";
+  let cameraMovement = "";
+  let atmosphere = "";
+  let duration: number | null = null;
+  let durationSeen = false;
+  let openSubshot = false;
+  let subshotHasPicture = false;
+  const pieces: Piece[] = [{ pictures: [], lines: [] }];
+
+  function current(): Piece {
+    return pieces[pieces.length - 1];
+  }
+
+  for (const line of lines) {
+    const keyed = readKey(line);
+    if (!keyed || !blockKeys.has(keyed.key)) continue;
+    if (keyed.key === "Scene") {
+      scenes.push(keyed.value);
+      continue;
+    }
+    if (keyed.key === "Characters") {
+      characterLine = keyed.value;
+      continue;
+    }
+    if (keyed.key === "Props") {
+      propLine = keyed.value;
+      continue;
+    }
+    if (keyed.key === "Shot type") {
+      shotType = keyed.value;
+      continue;
+    }
+    if (keyed.key === "Camera angle") {
+      cameraAngle = keyed.value;
+      continue;
+    }
+    if (keyed.key === "Camera movement") {
+      cameraMovement = keyed.value;
+      continue;
+    }
+    if (keyed.key === "Atmosphere") {
+      atmosphere = keyed.value;
+      continue;
+    }
+    if (keyed.key === "Duration") {
+      durationSeen = true;
+      duration = /^\d+$/.test(keyed.value) ? Number(keyed.value) : null;
+      continue;
+    }
+    if (keyed.key === "Sub-shot") {
+      openSubshot = true;
+      subshotHasPicture = false;
+      continue;
+    }
+    if (keyed.key === "Picture") {
+      if (openSubshot && !subshotHasPicture) {
+        subshotHasPicture = true;
+        if (keyed.value !== "") current().pictures.push(keyed.value);
+      }
+      continue;
+    }
+    if (keyed.key === "Line") {
+      const spoken = parseSpoken(keyed.value, script, characters);
+      if (spoken) current().lines.push(spoken);
+      continue;
+    }
+    if (keyed.key === "Cut" && (keyed.value === "reverse" || keyed.value === "close-up")) {
+      if (current().pictures.length >= 1) {
+        pieces.push({ pictures: [], lines: [] });
+        openSubshot = false;
+        subshotHasPicture = false;
+      }
+    }
+  }
+
+  return {
+    scenes,
+    characterLine,
+    propLine,
+    shotType,
+    cameraAngle,
+    cameraMovement,
+    atmosphere,
+    duration: durationSeen ? duration : null,
+    pieces,
+  };
+}
+
+function keepPiece(
+  piece: Piece,
+  duration: number,
+  scene: StoryboardAssetRef,
+  characterLine: string,
+  propLine: string,
+  shotType: string,
+  cameraAngle: string,
+  cameraMovement: string,
+  atmosphere: string,
+  characters: Map<string, StoryboardAssetRef>,
+  props: Map<string, StoryboardAssetRef>,
+): StoryboardSegment | null {
+  if (piece.pictures.length < 2 || piece.pictures.length > 4) return null;
+  const description = piece.pictures
+    .map((picture, index) => `Sub-shot ${index + 1}. ${picture}`)
+    .join("\n");
+  const boundCharacters = bindNames(characterLine, characters);
+  for (const line of piece.lines) {
+    if (!boundCharacters.some((item) => item.id === line.asset.id)) boundCharacters.push(line.asset);
+  }
+  const propNames = propLine.trim().toLowerCase() === "none" ? [] : bindNames(propLine, props);
+  const prompt = buildShotPrompt(
+    description,
+    duration * 1000,
+    boundCharacters.map((item) => item.name),
+    scene.name,
+    propNames.map((item) => item.name),
+  );
+  if (prompt === "") return null;
+  return {
+    sceneAssetId: scene.id,
+    characterAssetIds: boundCharacters.map((item) => item.id),
+    propAssetIds: propNames.map((item) => item.id),
+    shotType,
+    cameraAngle,
+    cameraMovement,
+    atmosphere,
+    description,
+    durationMs: duration * 1000,
+    lines: piece.lines.map((line) => ({ speakerAssetId: line.asset.id, text: line.text })),
+  };
+}
+
+export function parseStoryboard(
+  modelText: string,
+  script: string,
+  characters: readonly StoryboardAssetRef[],
+  scenes: readonly StoryboardAssetRef[],
+  props: readonly StoryboardAssetRef[],
+): StoryboardSegment[] {
+  const characterIndex = indexAssets(characters);
+  const sceneIndex = indexAssets(scenes);
+  const propIndex = indexAssets(props);
+  const segments: StoryboardSegment[] = [];
+  for (const lines of blocks(modelText)) {
+    const block = piecesFrom(lines, script, characterIndex);
+    const distinct = [...new Set(block.scenes.map((scene) => collapsedName(scene)))];
+    if (distinct.length !== 1) continue;
+    const scene = sceneIndex.get(distinct[0]);
+    if (!scene) continue;
+    if (block.duration === null || block.duration < 8 || block.duration > 15) continue;
+    for (const piece of block.pieces) {
+      const kept = keepPiece(
+        piece,
+        block.duration,
+        scene,
+        block.characterLine,
+        block.propLine,
+        block.shotType,
+        block.cameraAngle,
+        block.cameraMovement,
+        block.atmosphere,
+        characterIndex,
+        propIndex,
+      );
+      if (kept) segments.push(kept);
+    }
+  }
+  return segments;
+}

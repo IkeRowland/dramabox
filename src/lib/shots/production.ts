@@ -2,7 +2,7 @@ export const videoTitle = "Video production";
 export const emptyField = "—";
 export const playerTimecode = "0:00";
 export const shotLengthLabel = "Shot length";
-export const shotLengthHelp = "4–15s";
+export const shotLengthHelp = "8\u201315s";
 export const unsetModelLabel = "Not chosen";
 export const takesEmptyLabel = "No takes yet.";
 export const videoActionDisabledSuffix = " is unavailable until video production can run.";
@@ -45,9 +45,64 @@ export function aspectRatioLabel(value: unknown): string {
   return value === "16:9" || value === "9:16" ? value : emptyField;
 }
 
-export function videoStatsLine(aspectRatio: string): string {
-  return `0 shots · 0s · ${aspectRatio}`;
+export function videoStatsLine(shotCount: number, totalSeconds: number, aspectRatio: string): string {
+  const shots = Number.isFinite(shotCount) ? Math.max(0, Math.trunc(shotCount)) : 0;
+  const seconds = Number.isFinite(totalSeconds) ? totalSeconds : 0;
+  const shown = Number.isInteger(seconds) ? String(seconds) : String(seconds);
+  return `${shots} shots · ${shown}s · ${aspectRatio}`;
 }
+
+const openStoryboardStatuses = new Set(["queued", "running", "recoverable"]);
+
+export function rebuildStoryboardEnabled(ready: boolean, statuses: readonly string[]): boolean {
+  if (!ready) return false;
+  return !statuses.some((status) => openStoryboardStatuses.has(status));
+}
+
+export function shotNumberLabel(number: number): string {
+  const safe = Number.isFinite(number) && number > 0 ? Math.trunc(number) : 0;
+  return `Shot ${String(safe).padStart(2, "0")}`;
+}
+
+export function shotDurationLabel(durationMs: number): string {
+  const seconds = Number.isFinite(durationMs) ? durationMs / 1000 : 0;
+  const shown = Number.isInteger(seconds) ? String(seconds) : String(seconds);
+  return `${shown}s`;
+}
+
+export function spokenLineText(name: string, text: string): string {
+  return `${name} says: "${text}"`;
+}
+
+export function firstPictureLine(description: string): string {
+  const line = description.split("\n").find((item) => item.trim() !== "") ?? "";
+  const match = /^Sub-shot \d+\. (.*)$/.exec(line.trim());
+  if (!match) return line.trim();
+  const picture = match[1].trim();
+  return picture === "" ? line.trim() : picture;
+}
+
+export const storyboardNotReadyReason =
+  "Storyboard breakdown comes after this episode has a character and a scene.";
+
+export type ProductionReference = {
+  id: string;
+  name: string;
+};
+
+export type ProductionShot = {
+  id: string;
+  number: number;
+  description: string;
+  atmosphere: string;
+  shotType: string;
+  cameraAngle: string;
+  cameraMovement: string;
+  durationMs: number;
+  videoPrompt: string | null;
+  spokenLines: readonly string[];
+  references: readonly ProductionReference[];
+};
 
 export function filterCountLabel(label: string, count: number): string {
   return `${label} ${count}`;

@@ -36,20 +36,31 @@ const facts = [
 
 test("a pack body is prepended and the chat body stays prompt-only", () => {
   const prompt = rewritePrompt("Once upon a time.", facts, "Write in short lines.");
-  expect(prompt.startsWith("Write in short lines.\n\nOnce upon a time.")).toBe(true);
+  expect(
+    prompt.startsWith(
+      "Write in short lines.\n\nWrite a shooting script of scene headings, action paragraphs, and dialogue.",
+    ),
+  ).toBe(true);
+  expect(prompt).toContain("## S01 | INT \u00B7 Location | Dusk");
+  expect(prompt).toContain("EXT");
+  expect(prompt).toContain("CharacterName: (state) line");
+  expect(prompt).toContain("Once upon a time.");
   expect(prompt).toContain("Still true, do not contradict:");
   expect(prompt).toContain("motive: Ada: Ada wants the key.");
   expect(prompt).not.toContain("Bob left the house.");
 
   const body = buildChatBody(promptSchema, prompt);
   expect(body).toEqual({ prompt });
-  expect(body && "system_prompt" in body).toBe(false);
+  expect(body !== null && "system_prompt" in body).toBe(false);
 });
 
 test("a blank pack leaves the story string and does not start with a blank line", () => {
   const plain = rewritePrompt("Once upon a time.", facts);
   const blank = rewritePrompt("Once upon a time.", facts, "  ");
   expect(blank).toBe(plain);
-  expect(plain.startsWith("\n")).toBe(false);
   expect(rewritePrompt("Once upon a time.", facts, null)).toBe(plain);
+  expect(plain.startsWith("\n")).toBe(false);
+  expect(plain.startsWith("Write a shooting script of scene headings, action paragraphs, and dialogue.")).toBe(
+    true,
+  );
 });

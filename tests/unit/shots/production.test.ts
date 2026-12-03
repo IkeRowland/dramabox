@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { VideoProduction } from "../../../src/components/shots/VideoProduction";
 import { stageBlocks } from "../../../src/components/studio/stage-blocks";
+import { buildShotPrompt } from "../../../src/lib/prompts/build";
 import {
   aspectRatioLabel,
   boundReferencesLabel,
@@ -22,7 +23,16 @@ import {
   videoPromptLabel,
   videoStatsLine,
   videoTitle,
+  type ProductionShot,
 } from "../../../src/lib/shots/production";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    refresh() {
+      return undefined;
+    },
+  }),
+}));
 
 test("video production metrics stay at zero and keep the project aspect ratio", () => {
   expect(videoTitle).toBe("Video production");
@@ -30,7 +40,8 @@ test("video production metrics stay at zero and keep the project aspect ratio", 
   expect(aspectRatioLabel("9:16")).toBe("9:16");
   expect(aspectRatioLabel("4:3")).toBe(emptyField);
   expect(aspectRatioLabel(null)).toBe(emptyField);
-  expect(videoStatsLine("16:9")).toBe("0 shots · 0s · 16:9");
+  expect(videoStatsLine(0, 0, "16:9")).toBe("0 shots · 0s · 16:9");
+  expect(videoStatsLine(2, 24, "16:9")).toBe("2 shots · 24s · 16:9");
   expect(videoFilters.map((filter) => filter.count)).toEqual([0, 0, 0]);
   expect(videoMetrics.map((metric) => metric.count)).toEqual([0, 0, 0]);
   expect(videoActions.map((action) => action.label)).toEqual([
@@ -42,7 +53,7 @@ test("video production metrics stay at zero and keep the project aspect ratio", 
   expect(inspectorFooter("720p")).toBe("Not chosen · 720p");
   expect(inspectorFooter("  ")).toBe(`Not chosen · ${emptyField}`);
   expect(playerTimecode).toBe("0:00");
-  expect(shotLengthHelp).toBe("4–15s");
+  expect(shotLengthHelp).toBe("8–15s");
 });
 
 test("empty video production keeps three columns, em dashes, and a disabled generate", () => {
@@ -86,6 +97,45 @@ test("empty video production keeps three columns, em dashes, and a disabled gene
   expect(html).not.toContain("huobao");
 });
 
+test("a saved shot shows its picture, length, spoken line, and video prompt", () => {
+  const scene = "Office \u00B7 Dusk";
+  const description = "Sub-shot 1. Lin Xiaoyu stands by the door.\nSub-shot 2. The letter is on the table.";
+  const prompt = buildShotPrompt(description, 12000, ["Lin Xiaoyu"], scene, ["Letter"]);
+  const shot: ProductionShot = {
+    id: "shot-1",
+    number: 1,
+    description,
+    atmosphere: "The room is still.",
+    shotType: "medium",
+    cameraAngle: "eye level",
+    cameraMovement: "hold",
+    durationMs: 12000,
+    videoPrompt: prompt,
+    spokenLines: ['Lin Xiaoyu says: "We leave tonight."'],
+    references: [{ id: "char-lin", name: "Lin Xiaoyu" }],
+  };
+  const html = renderToStaticMarkup(
+    createElement(VideoProduction, {
+      aspectRatio: "16:9",
+      resolution: "720p",
+      episodeId: "ep",
+      shots: [shot],
+      selectedShotId: shot.id,
+    }),
+  );
+
+  const text = html.replaceAll("&quot;", '"').replaceAll("&amp;", "&");
+  expect(text).toContain("Shot 01");
+  expect(text).toContain("Lin Xiaoyu stands by the door.");
+  expect(text).toContain("12s");
+  expect(text).toContain("Draft");
+  expect(text).toContain('Lin Xiaoyu says: "We leave tonight."');
+  expect(text).toContain("0-3");
+  expect(html).toContain(generateLabel);
+  expect(html).toContain("disabled");
+  expect(html).not.toContain("data-empty-shot-row");
+});
+
 test("the video route paints one surface and does not start a render", () => {
   const page = readFileSync("src/app/(studio)/episodes/[episodeId]/shots/page.tsx", "utf8");
   const surface = readFileSync("src/components/shots/VideoProduction.tsx", "utf8");
@@ -93,12 +143,13 @@ test("the video route paints one surface and does not start a render", () => {
 
   expect(page).toContain("VideoProduction");
   expect(page).toContain("BlockedRow");
-  expect(page).toContain("isStageBlocked");
   expect(page).toContain("aspect_ratio");
   expect(page).toContain('stagePath="/shots"');
   expect(page).toContain("stageBlocks.storyboard");
-  expect(page).not.toContain('from("shots")');
-  expect(page).not.toContain('from("assets")');
+  expect(page).toContain('from("shots")');
+  expect(page).toContain("assets(id, project_id, organization_id, kind, name, deleted_at)");
+  expect(page).not.toContain("isStageBlocked");
+  expect(page).not.toContain("stageBlocks.video");
 
   for (const source of [page, surface, copy]) {
     expect(source).not.toContain("huobao");
