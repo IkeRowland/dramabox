@@ -12,14 +12,32 @@ function AdminHeader() {
     <header className="sticky top-0 z-20 flex h-14 w-full shrink-0 items-center justify-between gap-4 border-b border-border bg-[color-mix(in_srgb,var(--base)_75%,transparent)] px-4">
       <div className="flex min-w-0 items-center gap-3">
         <DramaBoxMark />
-        <span className="text-sm font-medium text-text">Admin</span>
+        <Link href="/admin" className="text-sm font-medium text-text">Admin</Link>
       </div>
-      <nav aria-label="Admin" className="flex items-center gap-1">
+      <nav aria-label="Admin" className="flex items-center gap-1 overflow-x-auto">
+        <Link
+          href="/admin/jobs"
+          className="inline-flex h-8 items-center rounded-pill px-3 text-sm font-medium text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          Jobs
+        </Link>
+        <Link
+          href="/admin/audit"
+          className="inline-flex h-8 items-center rounded-pill px-3 text-sm font-medium text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          Audit
+        </Link>
         <Link
           href="/admin/accounts"
           className="inline-flex h-8 items-center rounded-pill px-3 text-sm font-medium text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           Accounts
+        </Link>
+        <Link
+          href="/admin/billing"
+          className="inline-flex h-8 items-center rounded-pill px-3 text-sm font-medium text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          Billing
         </Link>
         <Link
           href="/admin/models"

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { liveGenerationPausedMessage } from "./live-enqueue";
 
 export const rewriteValidationMessage = "Check the text and try again.";
 
@@ -89,6 +90,11 @@ const rpcErrors = {
     status: 403,
     code: "account_suspended",
     message: "This account is suspended. Your sign-in stays valid, and new jobs are refused.",
+  },
+  live_generation_paused: {
+    status: 409,
+    code: "validation",
+    message: liveGenerationPausedMessage,
   },
 } as const satisfies Record<string, RewriteHttpError>;
 

@@ -11,6 +11,7 @@ import {
   studioCountLine,
   type FrameStagePath,
 } from "../../lib/studio/frame";
+import { liveGenerationPausedMessage } from "../../lib/jobs/live-enqueue";
 import { studioModelNames, type StudioRouteName } from "../../lib/models/rules";
 import { createClient } from "../../lib/supabase/server";
 import { JobRefresh } from "./JobRefresh";
@@ -183,7 +184,7 @@ export async function StudioShell({
   children: ReactNode;
 }) {
   const supabase = await createClient();
-  const [ledgerRead, jobsRead, episodeCountRead, boundaryRead, maxPositionRead, routeRead] =
+  const [ledgerRead, jobsRead, episodeCountRead, boundaryRead, maxPositionRead, routeRead, pauseRead] =
     await Promise.all([
     supabase
       .from("ledger_entries")
@@ -221,6 +222,7 @@ export async function StudioShell({
     supabase
       .from("task_routes")
       .select("stage, tier, model_catalog!task_routes_model_id_fkey(display_name, retired_at)"),
+    supabase.rpc("live_generation_paused"),
   ]);
 
   const ledgerEntries = ledgerRead.error
@@ -248,6 +250,7 @@ export async function StudioShell({
   const refreshOpenJobs =
     jobs !== null && jobs.some((job) => job.status === "queued" || job.status === "running");
   const models = studioModelNames(routeRead.error ? [] : routeNames(routeRead.data));
+  const livePaused = pauseRead.data === true;
 
   return (
     <div
@@ -268,6 +271,11 @@ export async function StudioShell({
         jobsLoadFailed={jobs === null}
         models={models}
       />
+      {livePaused ? (
+        <p role="status" className="shrink-0 border-b border-border px-4 py-2 text-sm text-text">
+          {liveGenerationPausedMessage}
+        </p>
+      ) : null}
       {seasonBoundary !== null && isLastEpisode(episode.position, maxPosition) ? (
         <div className="shrink-0 border-b border-border px-4 py-3">
           <SeasonEnding episodeId={episode.id} boundary={seasonBoundary} />
