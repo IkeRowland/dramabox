@@ -343,7 +343,6 @@ export async function recordStylePicture(job: GrokJob, part: StyleRole, patch: G
     episode_id: null,
     shot_id: null,
     stage: "style",
-    status: patch.status,
     balance_kind: "sandbox",
     visual_style_id: job.visualStyleId,
     style_part: part,
