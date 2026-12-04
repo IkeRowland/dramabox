@@ -38,7 +38,9 @@ export function planAllowsGeneration(input: {
   status: SubscriptionStatus | null;
   currentPeriodEnd: string | null;
   now: Date;
+  grantOpen?: boolean;
 }): boolean {
+  if (input.grantOpen) return true;
   if (input.status !== "active" && input.status !== "cancelled") return false;
   return periodStillOpen(input.currentPeriodEnd, input.now);
 }
@@ -48,6 +50,7 @@ export function generationRefusal(input: {
   currentPeriodEnd: string | null;
   keySaved: boolean;
   now: Date;
+  grantOpen?: boolean;
 }): string | null {
   const planOk = planAllowsGeneration(input);
   const keyOk = input.keySaved;

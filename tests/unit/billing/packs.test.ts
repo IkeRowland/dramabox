@@ -90,9 +90,10 @@ test("packs and adjustments do not add a balance column or a Paystack charge", (
   expect(actions).not.toContain("fetch(");
   expect(actions).not.toContain("api.paystack.co");
   expect(actions).not.toContain("live_enabled");
-  expect(dossier).toContain("AdjustForm");
-  expect(dossier).toContain("Live charge is not above the provider cost.");
-  expect(dossier).toContain("Purchases are the rows whose kind is purchase.");
+  expect(dossier).toContain("GrantPlanForm");
+  expect(dossier).toContain("Grant a plan");
+  expect(dossier).not.toContain("Sandbox balance");
+  expect(dossier).not.toContain("AdjustForm");
   expect(dossier).not.toContain("live_enabled");
   expect(dossier).not.toContain("api.paystack.co");
 });

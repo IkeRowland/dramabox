@@ -56,8 +56,8 @@ export async function BillingConsole() {
         <p className="text-sm text-text">{paystackStatusLabel(status)}</p>
         <p className="text-sm text-text-muted">
           Set one monthly amount and one currency. Credit packs are not listed and cannot be bought. This
-          page does not start a Paystack charge. Open an organization from Accounts to grant or void credits.
-          Old ledger rows stay.
+          page does not start a Paystack charge. Open an organization from Accounts to grant a monthly or
+          annual plan. Old ledger rows stay.
         </p>
         <Link
           href="/admin/accounts"

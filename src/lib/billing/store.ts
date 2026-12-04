@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { OpenPlanGrant, PlanGrant } from "./plan-grant";
 import type { OwnSubscription } from "./subscription";
 import { createClient } from "../supabase/server";
 
@@ -27,6 +28,12 @@ const knownErrors = [
   "blank_operator_reference",
   "pack_not_found",
   "no_organization",
+  "invalid_interval",
+  "invalid_term",
+  "invalid_quantity",
+  "grant_not_found",
+  "already_withdrawn",
+  "forbidden",
 ] as const;
 
 const amount = z.union([z.string(), z.number()]).transform((value) => String(value));
@@ -203,6 +210,73 @@ export async function postCreditAdjustment(input: {
   const id = z.uuid().safeParse(result.data);
   if (!id.success) throw new BillingStoreError("failed");
   return id.data;
+}
+
+const planGrantSchema = z.object({
+  id: z.uuid(),
+  planInterval: z.enum(["monthly", "annual"]),
+  term: z.enum(["months", "years", "unlimited"]),
+  quantity: z.number().int().nullable(),
+  endsAt: z.string().nullable(),
+  withdrawnAt: z.string().nullable(),
+  reason: z.string(),
+  createdAt: z.string(),
+  open: z.boolean(),
+});
+
+const openPlanGrantSchema = z.object({
+  id: z.uuid(),
+  planInterval: z.enum(["monthly", "annual"]),
+  term: z.enum(["months", "years", "unlimited"]),
+  quantity: z.number().int().nullable(),
+  endsAt: z.string().nullable(),
+  reason: z.string(),
+});
+
+export async function listOrganizationPlanGrants(organizationId: string): Promise<PlanGrant[]> {
+  const supabase = await createClient();
+  const result = await supabase.rpc("list_organization_plan_grants", {
+    target_organization_id: organizationId,
+  });
+  raiseRpc(result.error);
+  return parse(z.array(planGrantSchema), result.data ?? []);
+}
+
+export async function readOpenPlanGrant(organizationId: string): Promise<OpenPlanGrant | null> {
+  const supabase = await createClient();
+  const result = await supabase.rpc("read_open_plan_grant", {
+    target_organization_id: organizationId,
+  });
+  raiseRpc(result.error);
+  if (result.data == null) return null;
+  return parse(openPlanGrantSchema, result.data);
+}
+
+export async function grantOrganizationPlan(input: {
+  organizationId: string;
+  planInterval: "monthly" | "annual";
+  term: "months" | "years" | "unlimited";
+  quantity: number | null;
+  reason: string;
+}): Promise<string> {
+  const supabase = await createClient();
+  const result = await supabase.rpc("grant_organization_plan", {
+    target_organization_id: input.organizationId,
+    plan_interval: input.planInterval,
+    term: input.term,
+    quantity: input.quantity,
+    reason: input.reason,
+  });
+  raiseRpc(result.error);
+  const id = z.uuid().safeParse(result.data);
+  if (!id.success) throw new BillingStoreError("failed");
+  return id.data;
+}
+
+export async function withdrawOrganizationPlan(grantId: string): Promise<void> {
+  const supabase = await createClient();
+  const result = await supabase.rpc("withdraw_organization_plan", { grant_id: grantId });
+  raiseRpc(result.error);
 }
 
 export async function readOrganizationBilling(

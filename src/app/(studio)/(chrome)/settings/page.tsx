@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { PlanSection } from "../../../../components/settings/PlanSection";
 import { SettingsCard, SettingsChrome } from "../../../../components/settings/SettingsChrome";
-import { readBillingSettings, readOwnSubscription } from "../../../../lib/billing/store";
+import { readBillingSettings, readOpenPlanGrant, readOwnSubscription } from "../../../../lib/billing/store";
 import type { BannedWord } from "../../../../lib/domain/banned-word";
 import type { PromptPack } from "../../../../lib/domain/prompt-pack";
 import type { MemberRole, ThemeChoice } from "../../../../lib/domain/organization";
@@ -354,10 +354,14 @@ async function SettingsContent({
   let monthlyAmountMinor: number | null = null;
   let planCurrency: string | null = null;
   let ownSubscription: Awaited<ReturnType<typeof readOwnSubscription>> = null;
+  let openGrant: Awaited<ReturnType<typeof readOpenPlanGrant>> = null;
   let planLoadFailed = false;
   try {
     const price = await readBillingSettings();
-    ownSubscription = await readOwnSubscription(membership.organization_id);
+    [ownSubscription, openGrant] = await Promise.all([
+      readOwnSubscription(membership.organization_id),
+      readOpenPlanGrant(membership.organization_id),
+    ]);
     monthlyAmountMinor = price?.monthlyAmountMinor ?? null;
     planCurrency = price?.currency ?? null;
   } catch {
@@ -421,6 +425,7 @@ async function SettingsContent({
           currency={planCurrency}
           isOwner={isOwner}
           subscription={ownSubscription}
+          grant={openGrant}
           notice={planNotice}
           loadFailed={planLoadFailed}
         />

@@ -11,7 +11,7 @@ import {
 } from "../../lib/studio/frame";
 import { studioPlanLabel, type StudioPlanLabel } from "../../lib/jobs/generation-gate";
 import { liveGenerationPausedMessage } from "../../lib/jobs/live-enqueue";
-import { readOwnSubscription } from "../../lib/billing/store";
+import { readOpenPlanGrant, readOwnSubscription } from "../../lib/billing/store";
 import { readOrganizationGrokKeyStatus } from "../../lib/organizations/grok-key";
 import { studioModelNames, type StudioRouteName } from "../../lib/models/rules";
 import { createClient } from "../../lib/supabase/server";
@@ -119,8 +119,14 @@ function routeNames(rows: unknown): StudioRouteName[] {
 
 async function readPlanLabel(organizationId: string): Promise<StudioPlanLabel> {
   try {
-    const subscription = await readOwnSubscription(organizationId);
-    return studioPlanLabel(subscription?.interval ?? null);
+    const [subscription, grant] = await Promise.all([
+      readOwnSubscription(organizationId),
+      readOpenPlanGrant(organizationId),
+    ]);
+    if (subscription?.status === "active") return studioPlanLabel(subscription.interval);
+    if (grant) return studioPlanLabel(grant.planInterval);
+    if (subscription?.status === "cancelled") return studioPlanLabel(subscription.interval);
+    return "No plan";
   } catch {
     return "No plan";
   }

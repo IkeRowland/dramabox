@@ -20,6 +20,8 @@ export const auditActions = [
   "billing_settings.save",
   "organization_grok_key.replace",
   "organization_grok_key.remove",
+  "plan_grant.grant",
+  "plan_grant.withdraw",
 ] as const;
 
 export type AuditAction = (typeof auditActions)[number];

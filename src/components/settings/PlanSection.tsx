@@ -1,6 +1,8 @@
 import { PrimaryButton } from "../ui/PrimaryButton";
 import { SecondaryButton } from "../ui/SecondaryButton";
 import { annualAmountMinor, formatMinor, formatPeriodEnd } from "../../lib/billing/period";
+import { grantPlanLabel } from "../../lib/billing/plan-grant";
+import type { OpenPlanGrant } from "../../lib/billing/plan-grant";
 import type { OwnSubscription } from "../../lib/billing/subscription";
 
 export function PlanSection({
@@ -8,6 +10,7 @@ export function PlanSection({
   currency,
   isOwner,
   subscription,
+  grant,
   notice,
   loadFailed,
 }: {
@@ -15,6 +18,7 @@ export function PlanSection({
   currency: string | null;
   isOwner: boolean;
   subscription: OwnSubscription | null;
+  grant: OpenPlanGrant | null;
   notice: string | null;
   loadFailed: boolean;
 }) {
@@ -55,6 +59,12 @@ export function PlanSection({
       ) : (
         <p className="text-sm text-text-muted">No subscription yet.</p>
       )}
+      {grant ? (
+        <p className="text-sm text-text">
+          A {grantPlanLabel(grant.planInterval).toLowerCase()} plan is granted
+          {grant.endsAt ? ` until ${formatPeriodEnd(grant.endsAt)}` : " with no end date"}.
+        </p>
+      ) : null}
       {subscription?.status === "past_due" ? (
         <p className="text-sm text-text">The last renewal did not go through. You can still read the studio.</p>
       ) : null}

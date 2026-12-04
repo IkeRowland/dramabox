@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -10,18 +9,22 @@ import {
 } from "../../../../../../lib/accounts/store";
 import { ApiError } from "../../../../../../lib/auth/require-member";
 import { requirePlatformAdmin } from "../../../../../../lib/auth/require-platform-admin";
-import { liveChargeNotAboveCost, parseAmount } from "../../../../../../lib/billing/margin";
+import { formatPeriodEnd } from "../../../../../../lib/billing/period";
+import { grantLengthLabel, grantPlanLabel, type PlanGrant } from "../../../../../../lib/billing/plan-grant";
+import type { OwnSubscription } from "../../../../../../lib/billing/subscription";
 import {
   BillingStoreError,
+  listOrganizationPlanGrants,
+  readOpenPlanGrant,
   readOrganizationBilling,
+  readOwnSubscription,
   type BillingJob,
-  type LedgerRow,
   type OrganizationBilling,
 } from "../../../../../../lib/billing/store";
 import { readOrganizationGrokKeyStatus } from "../../../../../../lib/organizations/grok-key";
 import { maskedSuffix } from "../../../../../../lib/providers/credentials";
-import { AdjustForm } from "../../../billing/adjust-form";
 import { ConfirmAccessAction } from "../../confirm-action";
+import { GrantPlanForm, WithdrawGrantForm } from "./grant-form";
 
 export default function OrganizationAccountPage({
   params,
@@ -84,6 +87,10 @@ export async function OrganizationAccountRecord({
   const suspended = account?.suspendedAt != null;
   let billing: OrganizationBilling | null = null;
   let billingError: string | null = null;
+  let grants: PlanGrant[] = [];
+  let grantError: string | null = null;
+  let subscription: OwnSubscription | null = null;
+  let openGrant: Awaited<ReturnType<typeof readOpenPlanGrant>> = null;
   if (account) {
     try {
       billing = await readOrganizationBilling(account.organizationId);
@@ -91,10 +98,21 @@ export async function OrganizationAccountRecord({
       billingError =
         error instanceof BillingStoreError && error.code === "not_platform_admin"
           ? "You are not a super admin."
-          : "The ledger could not be loaded.";
+          : "Jobs could not be loaded.";
+    }
+    try {
+      [grants, subscription, openGrant] = await Promise.all([
+        listOrganizationPlanGrants(account.organizationId),
+        readOwnSubscription(account.organizationId),
+        readOpenPlanGrant(account.organizationId),
+      ]);
+    } catch (error) {
+      grantError =
+        error instanceof BillingStoreError && error.code === "not_platform_admin"
+          ? "You are not a super admin."
+          : "Plan grants could not be loaded.";
     }
   }
-  const operatorReference = account ? randomUUID() : "";
   const grokStatus = account ? await readOrganizationGrokKeyStatus(account.organizationId) : null;
 
   return (
@@ -122,12 +140,12 @@ export async function OrganizationAccountRecord({
               <dd className="text-text">{account.projectCount}</dd>
             </div>
             <div>
-              <dt className="text-text-muted">Sandbox balance</dt>
-              <dd className="text-text">{account.sandboxBalance}</dd>
+              <dt className="text-text-muted">Plan</dt>
+              <dd className="text-text">{paidPlanLine(subscription)}</dd>
             </div>
             <div>
-              <dt className="text-text-muted">Live balance</dt>
-              <dd className="text-text">{account.liveBalance}</dd>
+              <dt className="text-text-muted">Grant</dt>
+              <dd className="text-text">{openGrant ? grantSummary(openGrant) : "None"}</dd>
             </div>
             <div>
               <dt className="text-text-muted">Concurrency cap</dt>
@@ -196,16 +214,19 @@ export async function OrganizationAccountRecord({
               </ul>
             )}
           </div>
+          {grantError ? (
+            <p role="alert" className="text-sm text-text">
+              {grantError}
+            </p>
+          ) : (
+            <PlanGrantRecord organizationId={account.organizationId} grants={grants} />
+          )}
           {billingError ? (
             <p role="alert" className="text-sm text-text">
               {billingError}
             </p>
           ) : billing ? (
-            <OrganizationBillingRecord
-              billing={billing}
-              organizationId={account.organizationId}
-              operatorReference={operatorReference}
-            />
+            <JobRecord jobs={billing.jobs} />
           ) : null}
           {suspended ? (
             <ConfirmAccessAction
@@ -228,71 +249,75 @@ export async function OrganizationAccountRecord({
   );
 }
 
-function OrganizationBillingRecord({
-  billing,
+function paidPlanLine(subscription: OwnSubscription | null): string {
+  if (!subscription || subscription.status === "incomplete") return "No paid plan";
+  const name = subscription.interval === "annual" ? "Annual" : "Monthly";
+  const end = subscription.currentPeriodEnd ? formatPeriodEnd(subscription.currentPeriodEnd) : null;
+  if (subscription.status === "active" && end) return `${name} until ${end}`;
+  if (subscription.status === "cancelled" && end) return `${name} cancelled, access until ${end}`;
+  if (subscription.status === "past_due") return `${name} past due`;
+  return `${name} is ${subscription.status}`;
+}
+
+function grantSummary(grant: {
+  planInterval: PlanGrant["planInterval"];
+  term: PlanGrant["term"];
+  quantity: number | null;
+  endsAt: string | null;
+}): string {
+  const name = grantPlanLabel(grant.planInterval);
+  if (grant.term === "unlimited" || grant.endsAt == null) return `${name} · unlimited`;
+  return `${name} · ${grantLengthLabel(grant.term, grant.quantity)} · until ${formatPeriodEnd(grant.endsAt)}`;
+}
+
+function PlanGrantRecord({
   organizationId,
-  operatorReference,
+  grants,
 }: {
-  billing: OrganizationBilling;
   organizationId: string;
-  operatorReference: string;
+  grants: readonly PlanGrant[];
 }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
-        <h2 className="text-sm font-medium text-text">Ledger</h2>
-        <p className="text-sm text-text-muted">
-          Purchases are the rows whose kind is purchase. The balance above is the ledger sum.
-        </p>
-        {billing.ledger.length === 0 ? (
-          <p className="text-sm text-text-muted">No ledger rows yet.</p>
+        <h2 className="text-sm font-medium text-text">Plan grants</h2>
+        {grants.length === 0 ? (
+          <p className="text-sm text-text-muted">No plan grants yet.</p>
         ) : (
-          <LedgerTable rows={billing.ledger} />
+          <ul className="flex flex-col gap-3">
+            {grants.map((grant) => (
+              <li key={grant.id} className="flex flex-col gap-2 text-sm text-text">
+                <p>
+                  {grantPlanLabel(grant.planInterval)} · {grantLengthLabel(grant.term, grant.quantity)}
+                  {grant.withdrawnAt ? " · withdrawn" : grant.open ? "" : " · ended"}
+                  {!grant.withdrawnAt && grant.endsAt ? ` · until ${formatPeriodEnd(grant.endsAt)}` : ""}
+                </p>
+                <p className="text-text-muted">{grant.reason}</p>
+                {grant.open ? (
+                  <WithdrawGrantForm organizationId={organizationId} grantId={grant.id} />
+                ) : null}
+              </li>
+            ))}
+          </ul>
         )}
       </div>
       <div className="flex flex-col gap-2">
-        <h2 className="text-sm font-medium text-text">Jobs</h2>
-        {billing.jobs.length === 0 ? (
-          <p className="text-sm text-text-muted">No jobs yet.</p>
-        ) : (
-          <JobTable jobs={billing.jobs} />
-        )}
-      </div>
-      <div className="flex flex-col gap-2">
-        <h2 className="text-sm font-medium text-text">Grant or void</h2>
-        <AdjustForm organizationId={organizationId} operatorReference={operatorReference} />
+        <h2 className="text-sm font-medium text-text">Grant a plan</h2>
+        <GrantPlanForm organizationId={organizationId} />
       </div>
     </div>
   );
 }
 
-function LedgerTable({ rows }: { rows: readonly LedgerRow[] }) {
+function JobRecord({ jobs }: { jobs: readonly BillingJob[] }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
-        <thead>
-          <tr className="text-text-muted">
-            <th className="py-1 pr-3 font-medium">Kind</th>
-            <th className="py-1 pr-3 font-medium">Balance</th>
-            <th className="py-1 pr-3 font-medium">Credits</th>
-            <th className="py-1 pr-3 font-medium">Reason</th>
-            <th className="py-1 pr-3 font-medium">Actor</th>
-            <th className="py-1 pr-3 font-medium">Paystack reference</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.id} className="align-top text-text">
-              <td className="py-1 pr-3">{row.kind}</td>
-              <td className="py-1 pr-3">{row.balanceKind}</td>
-              <td className="py-1 pr-3">{row.credits}</td>
-              <td className="py-1 pr-3">{row.reason && row.reason !== "" ? row.reason : "—"}</td>
-              <td className="py-1 pr-3">{row.actorEmail === "" ? "—" : row.actorEmail}</td>
-              <td className="py-1 pr-3">{row.paystackReference ?? "—"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="flex flex-col gap-2">
+      <h2 className="text-sm font-medium text-text">Jobs</h2>
+      {jobs.length === 0 ? (
+        <p className="text-sm text-text-muted">No jobs yet.</p>
+      ) : (
+        <JobTable jobs={jobs} />
+      )}
     </div>
   );
 }
@@ -305,32 +330,17 @@ function JobTable({ jobs }: { jobs: readonly BillingJob[] }) {
           <tr className="text-text-muted">
             <th className="py-1 pr-3 font-medium">Stage</th>
             <th className="py-1 pr-3 font-medium">Status</th>
-            <th className="py-1 pr-3 font-medium">Balance</th>
             <th className="py-1 pr-3 font-medium">Provider cost</th>
-            <th className="py-1 pr-3 font-medium">Credit charge</th>
-            <th className="py-1 pr-3 font-medium">Margin</th>
           </tr>
         </thead>
         <tbody>
-          {jobs.map((job) => {
-            const flagged = liveChargeNotAboveCost({
-              balanceKind: job.balanceKind,
-              creditCharge: parseAmount(job.creditCharge) ?? Number.NaN,
-              amountUsd: parseAmount(job.amountUsd),
-            });
-            return (
-              <tr key={job.id} className="align-top text-text">
-                <td className="py-1 pr-3">{job.stage}</td>
-                <td className="py-1 pr-3">{job.status}</td>
-                <td className="py-1 pr-3">{job.balanceKind}</td>
-                <td className="py-1 pr-3">{job.amountUsd ?? "—"}</td>
-                <td className="py-1 pr-3">{job.creditCharge}</td>
-                <td className="py-1 pr-3">
-                  {flagged ? "Live charge is not above the provider cost." : "—"}
-                </td>
-              </tr>
-            );
-          })}
+          {jobs.map((job) => (
+            <tr key={job.id} className="align-top text-text">
+              <td className="py-1 pr-3">{job.stage}</td>
+              <td className="py-1 pr-3">{job.status}</td>
+              <td className="py-1 pr-3">{job.amountUsd ?? "—"}</td>
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>

@@ -4,10 +4,12 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import {
   BillingStoreError,
+  grantOrganizationPlan,
   postCreditAdjustment,
   retireCreditPack,
   saveBillingSettings,
   saveCreditPack,
+  withdrawOrganizationPlan,
 } from "../../../../lib/billing/store";
 import { ApiError } from "../../../../lib/auth/require-member";
 import { requirePlatformAdmin } from "../../../../lib/auth/require-platform-admin";
@@ -57,6 +59,11 @@ function storeMessage(code: string): string {
   if (code === "blank_reason") return "Enter a reason.";
   if (code === "blank_operator_reference") return "That adjustment could not be posted.";
   if (code === "no_organization") return "That organization could not be found.";
+  if (code === "invalid_interval") return "Choose monthly or annual.";
+  if (code === "invalid_term") return "Choose months, years, or unlimited.";
+  if (code === "invalid_quantity") return "Enter a number of months or years.";
+  if (code === "grant_not_found") return "That grant could not be found.";
+  if (code === "already_withdrawn") return "That grant is already withdrawn.";
   return initialFailure;
 }
 
@@ -196,6 +203,87 @@ export async function postAdjustment(
     await postCreditAdjustment(parsed.data);
     revalidatePath(`/admin/accounts/organizations/${parsed.data.organizationId}`);
     return { message: "Posted the adjustment. The balance is the ledger sum." };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+const grantSchema = z
+  .strictObject({
+    organizationId: z.uuid(),
+    planInterval: z.enum(["monthly", "annual"]),
+    term: z.enum(["months", "years", "unlimited"]),
+    quantity: z.number().int().positive().max(120).nullable(),
+    reason: z.string().trim().min(1).max(500),
+  })
+  .refine((value) => {
+    if (value.term === "unlimited") return value.quantity === null;
+    if (value.quantity == null) return false;
+    return value.term === "years" ? value.quantity <= 50 : value.quantity <= 120;
+  });
+
+export async function grantPlan(
+  _previous: BillingActionState,
+  formData: FormData,
+): Promise<BillingActionState> {
+  const denied = await actor();
+  if (denied) return denied;
+
+  const term = readText(formData, "term");
+  const quantityRaw = readText(formData, "quantity");
+  const unlimited = term === "unlimited";
+  if (!unlimited && !/^\d+$/.test(quantityRaw)) {
+    return { message: "Enter a number of months or years." };
+  }
+
+  const parsed = grantSchema.safeParse({
+    organizationId: readText(formData, "organizationId"),
+    planInterval: readText(formData, "planInterval"),
+    term,
+    quantity: unlimited ? null : Number(quantityRaw),
+    reason: readText(formData, "reason"),
+  });
+  if (!parsed.success) {
+    const fields = parsed.error.issues.map((issue) => String(issue.path[0] ?? ""));
+    if (fields.includes("planInterval")) return { message: "Choose monthly or annual." };
+    if (fields.includes("term") || fields.length === 0) return { message: "Choose months, years, or unlimited." };
+    if (fields.includes("quantity")) return { message: "Enter a number of months or years." };
+    if (fields.includes("reason")) return { message: "Enter a reason." };
+    if (fields.includes("organizationId")) return { message: "That organization could not be found." };
+    return { message: "Enter a number of months or years." };
+  }
+
+  try {
+    await grantOrganizationPlan(parsed.data);
+    revalidatePath(`/admin/accounts/organizations/${parsed.data.organizationId}`);
+    revalidatePath("/settings");
+    const length =
+      parsed.data.term === "unlimited"
+        ? "unlimited"
+        : `${parsed.data.quantity} ${parsed.data.term}`;
+    return { message: `Granted the ${parsed.data.planInterval} plan for ${length}.` };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function withdrawPlan(
+  _previous: BillingActionState,
+  formData: FormData,
+): Promise<BillingActionState> {
+  const denied = await actor();
+  if (denied) return denied;
+
+  const grantId = readText(formData, "grantId");
+  const organizationId = readText(formData, "organizationId");
+  if (!z.uuid().safeParse(grantId).success) return { message: "That grant could not be found." };
+  if (!z.uuid().safeParse(organizationId).success) return { message: "That organization could not be found." };
+
+  try {
+    await withdrawOrganizationPlan(grantId);
+    revalidatePath(`/admin/accounts/organizations/${organizationId}`);
+    revalidatePath("/settings");
+    return { message: "Withdrew the grant." };
   } catch (error) {
     return failure(error);
   }
