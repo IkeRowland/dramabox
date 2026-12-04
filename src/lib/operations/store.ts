@@ -39,10 +39,11 @@ const homeSchema = z.object({
     blocked: z.number().int(),
     recoverable: z.number().int(),
   }),
-  sandboxCreditsOutstanding: amount,
-  liveCreditsOutstanding: amount,
   providerCost: amount,
-  creditCharges: amount,
+  activeMonthlySubscriptions: z.number().int(),
+  activeAnnualSubscriptions: z.number().int(),
+  feesCollectedMinor: amount,
+  feesCurrency: z.string().regex(/^[A-Z]{3}$/).nullable(),
   liveGenerationPaused: z.boolean(),
 });
 

@@ -1,5 +1,8 @@
 import { z } from "zod";
+import type { OwnSubscription } from "./subscription";
 import { createClient } from "../supabase/server";
+
+export type { OwnSubscription };
 
 export class BillingStoreError extends Error {
   readonly code: string;
@@ -80,6 +83,69 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const parsed = schema.safeParse(value);
   if (!parsed.success) throw new BillingStoreError("failed");
   return parsed.data;
+}
+
+const billingSettingsSchema = z.object({
+  monthly_amount_minor: z.number().int().positive(),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+});
+
+const ownSubscriptionSchema = z.object({
+  interval: z.enum(["monthly", "annual"]),
+  status: z.enum(["incomplete", "active", "past_due", "cancelled"]),
+  current_period_end: z.string().nullable(),
+});
+
+export type BillingSettings = {
+  monthlyAmountMinor: number;
+  currency: string;
+};
+
+export async function readBillingSettings(): Promise<BillingSettings | null> {
+  const supabase = await createClient();
+  const result = await supabase
+    .from("billing_settings")
+    .select("monthly_amount_minor, currency")
+    .eq("singleton", true)
+    .maybeSingle();
+  raiseRpc(result.error);
+  if (!result.data) return null;
+  const parsed = billingSettingsSchema.safeParse(result.data);
+  if (!parsed.success) throw new BillingStoreError("failed");
+  return {
+    monthlyAmountMinor: parsed.data.monthly_amount_minor,
+    currency: parsed.data.currency,
+  };
+}
+
+export async function saveBillingSettings(input: {
+  monthlyAmountMinor: number;
+  currency: string;
+}): Promise<void> {
+  const supabase = await createClient();
+  const result = await supabase.rpc("save_billing_settings", {
+    monthly_amount_minor: input.monthlyAmountMinor,
+    currency: input.currency,
+  });
+  raiseRpc(result.error);
+}
+
+export async function readOwnSubscription(organizationId: string): Promise<OwnSubscription | null> {
+  const supabase = await createClient();
+  const result = await supabase
+    .from("organization_subscriptions")
+    .select("interval, status, current_period_end")
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+  raiseRpc(result.error);
+  if (!result.data) return null;
+  const parsed = ownSubscriptionSchema.safeParse(result.data);
+  if (!parsed.success) throw new BillingStoreError("failed");
+  return {
+    interval: parsed.data.interval,
+    status: parsed.data.status,
+    currentPeriodEnd: parsed.data.current_period_end,
+  };
 }
 
 export async function listCreditPacks(): Promise<CreditPack[]> {

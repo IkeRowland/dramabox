@@ -17,6 +17,9 @@ export const auditActions = [
   "live_generation.pause",
   "live_generation.resume",
   "organization.export",
+  "billing_settings.save",
+  "organization_grok_key.replace",
+  "organization_grok_key.remove",
 ] as const;
 
 export type AuditAction = (typeof auditActions)[number];

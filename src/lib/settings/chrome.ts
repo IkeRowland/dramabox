@@ -8,6 +8,12 @@ export const settingsSections = [
     description: "Organization, role, people, and the concurrency cap.",
   },
   {
+    id: "plan",
+    label: "Plan",
+    title: "Plan",
+    description: "Monthly or annual. The annual plan is two months off.",
+  },
+  {
     id: "general",
     label: "General",
     title: "General",

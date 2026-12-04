@@ -2,7 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { BillingStoreError, postCreditAdjustment, retireCreditPack, saveCreditPack } from "../../../../lib/billing/store";
+import {
+  BillingStoreError,
+  postCreditAdjustment,
+  retireCreditPack,
+  saveBillingSettings,
+  saveCreditPack,
+} from "../../../../lib/billing/store";
 import { ApiError } from "../../../../lib/auth/require-member";
 import { requirePlatformAdmin } from "../../../../lib/auth/require-platform-admin";
 
@@ -118,6 +124,41 @@ export async function savePack(
         ? "Saved the pack."
         : "Retired the pack. Ledger rows already posted are unchanged.",
     };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function saveMonthlyPrice(
+  _previous: BillingActionState,
+  formData: FormData,
+): Promise<BillingActionState> {
+  const denied = await actor();
+  if (denied) return denied;
+
+  const amountRaw = readText(formData, "monthlyAmountMinor");
+  if (!/^\d+$/.test(amountRaw)) return { message: "Enter a price in subunits above zero." };
+  const parsed = z
+    .strictObject({
+      monthlyAmountMinor: z.number().int().positive().max(999_999_999),
+      currency: z.string().regex(/^[A-Z]{3}$/),
+    })
+    .safeParse({
+      monthlyAmountMinor: Number(amountRaw),
+      currency: readText(formData, "currency").toUpperCase(),
+    });
+  if (!parsed.success) {
+    const fields = parsed.error.issues.map((issue) => issue.path[0]);
+    if (fields.includes("monthlyAmountMinor")) return { message: "Enter a price in subunits above zero." };
+    if (fields.includes("currency")) return { message: "Enter a 3-letter currency." };
+    return { message: initialFailure };
+  }
+
+  try {
+    await saveBillingSettings(parsed.data);
+    revalidatePath("/admin/billing");
+    revalidatePath("/settings");
+    return { message: "Saved the monthly price. The annual charge is that amount times ten." };
   } catch (error) {
     return failure(error);
   }

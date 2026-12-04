@@ -1,6 +1,12 @@
 import Link from "next/link";
 import { EpisodeResolutionForm } from "../projects/EpisodeResolutionForm";
 import type { Job } from "../../lib/domain/job";
+import {
+  grokKeySettingsHref,
+  planSettingsHref,
+  studioGrokKeyLabel,
+  type StudioPlanLabel,
+} from "../../lib/jobs/generation-gate";
 import type { StudioModelNames } from "../../lib/models/rules";
 import { ModelPill } from "./ModelPill";
 import { ReloadEpisodeButton } from "./ReloadEpisodeButton";
@@ -15,10 +21,11 @@ export function StudioTopBar({
   phase,
   countLine,
   resolution,
-  creditLine,
   jobs,
   jobsLoadFailed,
   models,
+  planLabel,
+  grokKeySaved,
 }: {
   projectId: string;
   episodeId: string;
@@ -27,11 +34,13 @@ export function StudioTopBar({
   phase: string;
   countLine: string;
   resolution: string;
-  creditLine: string;
   jobs: readonly Job[];
   jobsLoadFailed: boolean;
   models: StudioModelNames;
+  planLabel: StudioPlanLabel;
+  grokKeySaved: boolean;
 }) {
+  const keyLabel = studioGrokKeyLabel(grokKeySaved);
   return (
     <header className="flex h-14 w-full min-w-0 shrink-0 items-center gap-3 overflow-hidden border-b border-border px-4">
       <div className="flex min-w-0 shrink items-center gap-3 overflow-hidden">
@@ -63,12 +72,35 @@ export function StudioTopBar({
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-2">
+        {planLabel === "No plan" ? (
+          <Link
+            href={planSettingsHref}
+            className="shrink-0 rounded-pill bg-raised-3 px-2.5 py-1 text-xs font-medium text-text hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            No plan
+          </Link>
+        ) : (
+          <span className="shrink-0 rounded-pill bg-raised-3 px-2.5 py-1 text-xs font-medium text-text">
+            {planLabel}
+          </span>
+        )}
+        {grokKeySaved ? (
+          <span className="shrink-0 rounded-pill bg-raised-3 px-2.5 py-1 text-xs font-medium text-text">
+            {keyLabel}
+          </span>
+        ) : (
+          <Link
+            href={grokKeySettingsHref}
+            className="shrink-0 rounded-pill bg-raised-3 px-2.5 py-1 text-xs font-medium text-text hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            {keyLabel}
+          </Link>
+        )}
         <span aria-label="English" className="px-1 text-sm font-medium text-text">
           EN
         </span>
         <ReloadEpisodeButton variant="icon" />
         <TasksDrawer jobs={jobs} loadFailed={jobsLoadFailed} />
-        <span className="rounded-pill bg-raised-3 px-3 py-1 text-xs text-text-muted">{creditLine}</span>
       </div>
     </header>
   );

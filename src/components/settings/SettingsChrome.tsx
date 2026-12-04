@@ -88,8 +88,18 @@ function PromptPacksIcon() {
   );
 }
 
+function PlanIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="2.25" y="3.25" width="11.5" height="9.5" rx="1.5" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M2.25 6.25h11.5M5.25 6.25v6.5" stroke="currentColor" strokeWidth="1.4" />
+    </svg>
+  );
+}
+
 function SectionIcon({ id }: { id: SettingsSectionId }) {
   if (id === "members") return <MembersIcon />;
+  if (id === "plan") return <PlanIcon />;
   if (id === "general") return <GeneralIcon />;
   if (id === "visual-styles") return <StylesIcon />;
   if (id === "prompt-packs") return <PromptPacksIcon />;
@@ -156,6 +166,16 @@ export function SettingsChrome({
 
     for (const node of nodes) observer.observe(node);
     return () => observer.disconnect();
+  }, [showNav]);
+
+  useEffect(() => {
+    const id = window.location.hash.replace(/^#/, "");
+    if (!id) return;
+    const root = scrollRef.current;
+    const target = document.getElementById(id);
+    if (!root || !target) return;
+    const top = target.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop;
+    root.scrollTop = Math.max(0, top);
   }, [showNav]);
 
   function choose(id: SettingsSectionId) {

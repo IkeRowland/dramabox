@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { ApiError, requireMember } from "../../../../lib/auth/require-member";
+import { assertGenerationAllowed } from "../../../../lib/jobs/generation-allowed";
 import { spawnSubmit } from "../../../../lib/jobs/spawn-submit";
 import { readReferencePage } from "../../../../lib/prompts/style-page";
 import { normalizeBannedWord } from "../../../../lib/settings/banned-word";
@@ -545,8 +546,11 @@ export async function developVisualStyle(
     return { message: "That action could not be completed." };
   }
 
-  const denied = await ownerFailure();
-  if (denied) return { message: denied };
+  const owner = await ownerOrganization();
+  if (!owner.ok) return { message: owner.message };
+
+  const allowed = await assertGenerationAllowed(owner.organizationId);
+  if (!allowed.ok) return { message: allowed.message };
 
   const supabase = await createClient();
   const listed = await supabase
@@ -577,7 +581,7 @@ export async function developVisualStyle(
     style_id: parsed.data.styleId,
   });
   if (started.error) return { message: mapPreferenceError(started.error.message) };
-  if (typeof started.data === "string") await spawnSubmit(started.data);
+  if (typeof started.data === "string") await spawnSubmit(started.data, owner.organizationId);
 
   revalidatePath("/settings");
   revalidatePath("/projects");

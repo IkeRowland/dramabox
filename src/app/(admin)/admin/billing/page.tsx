@@ -4,8 +4,8 @@ import { redirect } from "next/navigation";
 import { ApiError } from "../../../../lib/auth/require-member";
 import { requirePlatformAdmin } from "../../../../lib/auth/require-platform-admin";
 import { paystackStatus, paystackStatusLabel } from "../../../../lib/billing/paystack-status";
-import { BillingStoreError, listCreditPacks } from "../../../../lib/billing/store";
-import { AddPackForm, EditPackForm } from "./pack-form";
+import { BillingStoreError, readBillingSettings, type BillingSettings } from "../../../../lib/billing/store";
+import { BillingPriceForm } from "./price-form";
 
 export default function BillingPage() {
   return (
@@ -39,14 +39,14 @@ export async function BillingConsole() {
   });
 
   let loadError: string | null = null;
-  let packs: Awaited<ReturnType<typeof listCreditPacks>> = [];
+  let price: BillingSettings | null = null;
   try {
-    packs = await listCreditPacks();
+    price = await readBillingSettings();
   } catch (error) {
     loadError =
       error instanceof BillingStoreError && error.code === "not_platform_admin"
         ? "You are not a super admin."
-        : "Packs could not be loaded.";
+        : "The monthly price could not be loaded.";
   }
 
   return (
@@ -55,8 +55,9 @@ export async function BillingConsole() {
         <h1 className="text-sm font-medium text-text">Billing</h1>
         <p className="text-sm text-text">{paystackStatusLabel(status)}</p>
         <p className="text-sm text-text-muted">
-          This console does not start a Paystack charge. Open an organization from Accounts to grant
-          or void credits.
+          Set one monthly amount and one currency. Credit packs are not listed and cannot be bought. This
+          page does not start a Paystack charge. Open an organization from Accounts to grant or void credits.
+          Old ledger rows stay.
         </p>
         <Link
           href="/admin/accounts"
@@ -73,26 +74,11 @@ export async function BillingConsole() {
       ) : (
         <>
           <section className="flex flex-col gap-3 rounded-card bg-raised p-6 shadow-card">
-            <h2 className="text-sm font-medium text-text">Add a pack</h2>
-            <AddPackForm />
-          </section>
-          <section className="flex flex-col gap-4">
-            <h2 className="text-sm font-medium text-text">Packs</h2>
-            {packs.length === 0 ? (
-              <p className="text-sm text-text-muted">No packs yet.</p>
-            ) : (
-              <ul className="flex flex-col gap-4">
-                {packs.map((pack) => (
-                  <li key={pack.id} className="flex flex-col gap-3 rounded-card bg-raised p-6 shadow-card">
-                    <h3 className="text-sm font-medium text-text">
-                      {pack.paystackAmountSubunit} {pack.currency} subunits · {pack.credits} credits ·{" "}
-                      {pack.active ? "Active" : "Retired"}
-                    </h3>
-                    <EditPackForm pack={pack} />
-                  </li>
-                ))}
-              </ul>
-            )}
+            <h2 className="text-sm font-medium text-text">Monthly price</h2>
+            <BillingPriceForm
+              monthlyAmountMinor={price?.monthlyAmountMinor ?? null}
+              currency={price?.currency ?? null}
+            />
           </section>
         </>
       )}

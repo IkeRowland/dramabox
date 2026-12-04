@@ -6,7 +6,7 @@ import { StudioShell } from "../../../../../components/studio/StudioShell";
 import { stageBlocks } from "../../../../../components/studio/stage-blocks";
 import { SuspendedAccount } from "../../../../../components/studio/SuspendedAccount";
 import type { LineDelivery, Shot, ShotCoverage, ShotPerformer, ShotProp, ShotStatus, SpokenLine } from "../../../../../lib/domain/shot";
-import { buildShotPrompt, buildTransitionPrompt } from "../../../../../lib/prompts/build";
+import { buildShotPrompt, buildTransitionPrompt, shotVideoPrompt, type ShotSpeechLine } from "../../../../../lib/prompts/build";
 import {
   aspectRatioLabel,
   builtFromEarlierLock,
@@ -76,6 +76,8 @@ type NamedAsset = {
   kind: "character" | "scene" | "prop";
   name: string;
   placeId: string | null;
+  speechNote: string;
+  speechSample: string;
 };
 
 function isKind(value: unknown): value is NamedAsset["kind"] {
@@ -103,6 +105,8 @@ function mapAssets(rows: unknown, organizationId: string, projectId: string): Na
       kind: asset.kind,
       name: asset.name,
       placeId: typeof asset.place_id === "string" ? asset.place_id : null,
+      speechNote: typeof asset.speech_note === "string" ? asset.speech_note : "",
+      speechSample: typeof asset.speech_sample === "string" ? asset.speech_sample : "",
     });
   }
   return assets;
@@ -291,6 +295,22 @@ function productionShots(
     const sceneAsset = scene && scene.kind === "scene" ? scene : undefined;
     const fromShot = shot.fromShotId ? byShotId.get(shot.fromShotId) : undefined;
     const toShot = shot.toShotId ? byShotId.get(shot.toShotId) : undefined;
+    const speechLines: ShotSpeechLine[] = lines
+      .filter((line) => line.shotId === shot.id)
+      .flatMap((line) => {
+        const speaker = byId.get(line.speakerAssetId);
+        if (!speaker || speaker.kind !== "character") return [];
+        return [
+          {
+            id: line.id,
+            speaker: speaker.name,
+            text: line.text,
+            delivery: line.delivery,
+            speechNote: speaker.speechNote,
+            speechSample: speaker.speechSample,
+          },
+        ];
+      });
     const derived =
       shot.coverage === "transition"
         ? fromShot && toShot
@@ -305,6 +325,8 @@ function productionShots(
               sceneAsset.name,
               boundProps.map((asset) => asset.name),
             );
+    const picture = shot.promptOverride !== null ? shot.promptOverride : derived;
+    const composed = picture === "" ? "" : shotVideoPrompt(picture, speechLines);
     const references = [
       ...characters.map((asset) => ({ id: asset.id, name: asset.name })),
       ...(sceneAsset ? [{ id: sceneAsset.id, name: sceneAsset.name }] : []),
@@ -319,7 +341,7 @@ function productionShots(
       cameraAngle: shot.cameraAngle,
       cameraMovement: shot.cameraMovement,
       durationMs: shot.durationMs,
-      videoPrompt: shot.promptOverride !== null ? shot.promptOverride : derived === "" ? null : derived,
+      videoPrompt: composed === "" ? null : composed,
       spokenLines: lines
         .filter((line) => line.shotId === shot.id)
         .map((line) => {
@@ -383,7 +405,7 @@ async function ShotsStage({
   if (locked) {
     const linked = await supabase
       .from("episode_assets")
-      .select("asset_id, assets(id, project_id, organization_id, kind, name, deleted_at, place_id)")
+      .select("asset_id, assets(id, project_id, organization_id, kind, name, deleted_at, place_id, speech_note, speech_sample)")
       .eq("episode_id", episode.id)
       .eq("organization_id", episode.organizationId);
     if (!linked.error) assets = mapAssets(linked.data, episode.organizationId, loaded.season.projectId);

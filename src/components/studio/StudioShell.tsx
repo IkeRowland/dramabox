@@ -1,17 +1,18 @@
 import type { ReactNode } from "react";
 import type { Episode } from "../../lib/domain/episode";
-import type { ExtractKind, Job, JobStage, JobStatus, LedgerEntry } from "../../lib/domain/job";
-import { available } from "../../lib/ledger/available";
+import type { ExtractKind, Job, JobStage, JobStatus } from "../../lib/domain/job";
 import {
   byNewest,
   episodePillLabel,
   isLastEpisode,
   phaseLabel,
-  sandboxPillLabel,
   studioCountLine,
   type FrameStagePath,
 } from "../../lib/studio/frame";
+import { studioPlanLabel, type StudioPlanLabel } from "../../lib/jobs/generation-gate";
 import { liveGenerationPausedMessage } from "../../lib/jobs/live-enqueue";
+import { readOwnSubscription } from "../../lib/billing/store";
+import { readOrganizationGrokKeyStatus } from "../../lib/organizations/grok-key";
 import { studioModelNames, type StudioRouteName } from "../../lib/models/rules";
 import { createClient } from "../../lib/supabase/server";
 import { JobRefresh } from "./JobRefresh";
@@ -44,17 +45,6 @@ const jobStatuses: readonly JobStatus[] = [
   "recoverable",
 ];
 
-type LedgerRow = {
-  id: string;
-  organization_id: string;
-  kind: string;
-  balance_kind: string;
-  credits: unknown;
-  job_id: string | null;
-  paystack_reference: string | null;
-  posted: boolean;
-};
-
 type JobRow = {
   id: string;
   organization_id: string;
@@ -83,11 +73,7 @@ function isJobStatus(value: string): value is JobStatus {
   return jobStatuses.includes(value as JobStatus);
 }
 
-function isLedgerKind(value: string): value is LedgerEntry["kind"] {
-  return value === "grant" || value === "purchase" || value === "debit" || value === "void";
-}
-
-function isBalanceKind(value: string): value is LedgerEntry["balanceKind"] {
+function isBalanceKind(value: string): value is "sandbox" | "live" {
   return value === "sandbox" || value === "live";
 }
 
@@ -102,26 +88,6 @@ function finiteNumber(value: unknown): number | null {
     if (Number.isFinite(parsed)) return parsed;
   }
   return null;
-}
-
-function mapLedger(rows: LedgerRow[]): LedgerEntry[] | null {
-  const entries: LedgerEntry[] = [];
-  for (const row of rows) {
-    if (!isLedgerKind(row.kind) || !isBalanceKind(row.balance_kind)) return null;
-    const credits = finiteNumber(row.credits);
-    if (credits === null || typeof row.posted !== "boolean") return null;
-    entries.push({
-      id: row.id,
-      organizationId: row.organization_id,
-      kind: row.kind,
-      balanceKind: row.balance_kind,
-      credits,
-      jobId: row.job_id,
-      paystackReference: row.paystack_reference,
-      posted: row.posted,
-    });
-  }
-  return entries;
 }
 
 type CatalogEmbed = {
@@ -149,6 +115,15 @@ function routeNames(rows: unknown): StudioRouteName[] {
     });
   }
   return names;
+}
+
+async function readPlanLabel(organizationId: string): Promise<StudioPlanLabel> {
+  try {
+    const subscription = await readOwnSubscription(organizationId);
+    return studioPlanLabel(subscription?.interval ?? null);
+  } catch {
+    return "No plan";
+  }
 }
 
 function mapJobs(rows: JobRow[]): Job[] | null {
@@ -211,14 +186,8 @@ export async function StudioShell({
   children: ReactNode;
 }) {
   const supabase = await createClient();
-  const [ledgerRead, jobsRead, episodeCountRead, boundaryRead, maxPositionRead, routeRead, pauseRead] =
+  const [jobsRead, episodeCountRead, boundaryRead, maxPositionRead, routeRead, pauseRead, planLabel, grokKey] =
     await Promise.all([
-    supabase
-      .from("ledger_entries")
-      .select(
-        "id, organization_id, kind, balance_kind, credits, job_id, paystack_reference, posted",
-      )
-      .eq("organization_id", episode.organizationId),
     supabase
       .from("jobs")
       .select(
@@ -250,11 +219,10 @@ export async function StudioShell({
       .from("task_routes")
       .select("stage, tier, model_catalog!task_routes_model_id_fkey(display_name, retired_at)"),
     supabase.rpc("live_generation_paused"),
+    readPlanLabel(episode.organizationId),
+    readOrganizationGrokKeyStatus(episode.organizationId),
   ]);
 
-  const ledgerEntries = ledgerRead.error
-    ? null
-    : mapLedger((ledgerRead.data ?? []) as LedgerRow[]);
   const orderedJobRows = jobsRead.error
     ? null
     : byNewest(
@@ -264,7 +232,6 @@ export async function StudioShell({
         })),
       );
   const jobs = orderedJobRows === null ? null : mapJobs(orderedJobRows);
-  const sandboxSum = ledgerEntries === null ? null : available(ledgerEntries, "sandbox");
   const episodeCount = episodeCountRead.error ? null : episodeCountRead.count;
   const boundaryRow = boundaryRead.data as { boundary?: unknown; world_rules?: unknown } | null;
   const seasonBoundary =
@@ -295,10 +262,11 @@ export async function StudioShell({
         phase={phaseLabel(stagePath)}
         countLine={studioCountLine(0, 0)}
         resolution={episode.resolution}
-        creditLine={sandboxPillLabel(sandboxSum)}
         jobs={jobs ?? []}
         jobsLoadFailed={jobs === null}
         models={models}
+        planLabel={planLabel}
+        grokKeySaved={grokKey.ok && grokKey.saved}
       />
       {livePaused ? (
         <p role="status" className="shrink-0 border-b border-border px-4 py-2 text-sm text-text">

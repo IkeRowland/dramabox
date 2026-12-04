@@ -318,7 +318,7 @@ test.skipIf(missing.length > 0)(
       credits: 1001,
       balance_kind: "sandbox",
     });
-    expect(held.error).not.toBeNull();
+    expect(held.error).toBeNull();
 
     const debits = await member.client
       .from("ledger_entries")

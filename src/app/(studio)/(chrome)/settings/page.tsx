@@ -1,12 +1,15 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
+import { PlanSection } from "../../../../components/settings/PlanSection";
 import { SettingsCard, SettingsChrome } from "../../../../components/settings/SettingsChrome";
+import { readBillingSettings, readOwnSubscription } from "../../../../lib/billing/store";
 import type { BannedWord } from "../../../../lib/domain/banned-word";
 import type { PromptPack } from "../../../../lib/domain/prompt-pack";
 import type { MemberRole, ThemeChoice } from "../../../../lib/domain/organization";
 import type { VisualStyle } from "../../../../lib/domain/project";
-import { pickDraftQuote, styleDevelopCost } from "../../../../lib/jobs/quote";
+import { readOrganizationGrokKeyStatus } from "../../../../lib/organizations/grok-key";
 import { stylePictureSrc, type StyleRole } from "../../../../lib/projects/launcher";
+import { maskedSuffix } from "../../../../lib/providers/credentials";
 import { settingsSection } from "../../../../lib/settings/chrome";
 import { isThemeChoice } from "../../../../lib/settings/theme";
 import {
@@ -29,6 +32,7 @@ import { MoveVisualStyleForm } from "./move-visual-style-form";
 import { RemoveBannedWordForm } from "./remove-banned-word-form";
 import { RemoveMemberForm } from "./remove-member-form";
 import { RetireVisualStyleForm } from "./retire-visual-style-form";
+import { GrokKeyForm } from "./grok-key-form";
 import { ThemeForm } from "./theme-form";
 
 type ListedMember = {
@@ -51,15 +55,6 @@ type StyleReferenceRow = {
 
 const pictureRoles: StyleRole[] = ["style", "light", "camera"];
 
-function finitePrice(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string" && value.trim() !== "") {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return null;
-}
-
 function referenceSource(reference: StyleReferenceRow): string {
   if (reference.kind === "url") return reference.sourceUrl ?? "Link";
   if (reference.kind === "clip") return "Clip";
@@ -70,7 +65,28 @@ function isMemberRole(role: string): role is MemberRole {
   return role === "owner" || role === "member";
 }
 
-export default function SettingsPage() {
+const planNotices: Record<string, string> = {
+  not_owner: "Only the owner can start checkout.",
+  price_unset: "The monthly price is not set yet.",
+  already_active: "This organization already has an active plan.",
+  paystack: "Paystack could not start the checkout.",
+  paystack_not_configured: "Paystack is not configured.",
+  cancelled: "The next charge is off. Access lasts until the period ends.",
+  cancel_failed: "The next charge could not be turned off.",
+  no_subscription: "There is no subscription to cancel.",
+  no_email: "This account has no email for checkout.",
+  invalid_interval: "Choose monthly or annual.",
+  organization_suspended: "This organization is suspended.",
+  account_suspended: "This account is suspended.",
+  unauthenticated: "You need to sign in.",
+  forbidden: "You cannot change this plan.",
+};
+
+export default function SettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ plan?: string | string[] }>;
+}) {
   return (
     <Suspense
       fallback={
@@ -79,12 +95,19 @@ export default function SettingsPage() {
         </SettingsChrome>
       }
     >
-      <SettingsContent />
+      <SettingsContent searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function SettingsContent() {
+async function SettingsContent({
+  searchParams,
+}: {
+  searchParams: Promise<{ plan?: string | string[] }>;
+}) {
+  const planQuery = await searchParams;
+  const planCode = Array.isArray(planQuery.plan) ? planQuery.plan[0] ?? "" : planQuery.plan ?? "";
+  const planNotice = planNotices[planCode] ?? null;
   const supabase = await createClient();
   const { data } = await supabase.auth.getUser();
   if (!data.user) redirect("/sign-in");
@@ -183,7 +206,7 @@ async function SettingsContent() {
     );
   }
 
-  const [listed, stylesResult, wordsResult, packsResult, referencesResult, jobsResult, catalogResult, routesResult] =
+  const [listed, stylesResult, wordsResult, packsResult, referencesResult, jobsResult] =
     await Promise.all([
     supabase.rpc("list_members"),
     supabase
@@ -211,8 +234,6 @@ async function SettingsContent() {
       .eq("organization_id", membership.organization_id)
       .eq("stage", "style")
       .in("status", ["queued", "running", "recoverable"]),
-    supabase.from("model_catalog").select("id, modality, tier, credit_price, latest_amount_usd, retired_at"),
-    supabase.from("task_routes").select("stage, tier, model_id"),
   ]);
   const rows = (listed.data ?? []) as Array<{
     user_id: string;
@@ -339,34 +360,23 @@ async function SettingsContent() {
       typeof row.visual_style_id === "string" ? [row.visual_style_id] : [],
     ),
   );
-  const catalog = ((catalogResult.data ?? []) as Array<Record<string, unknown>>).flatMap((row) => {
-    if (typeof row.id !== "string" || typeof row.modality !== "string" || typeof row.tier !== "string") {
-      return [];
-    }
-    return [
-      {
-        id: row.id,
-        modality: row.modality,
-        tier: row.tier,
-        creditPrice: finitePrice(row.credit_price),
-        latestAmountUsd: finitePrice(row.latest_amount_usd),
-        retiredAt: typeof row.retired_at === "string" ? row.retired_at : null,
-      },
-    ];
-  });
-  const routes = ((routesResult.data ?? []) as Array<Record<string, unknown>>).flatMap((row) => {
-    if (typeof row.stage !== "string" || typeof row.tier !== "string" || typeof row.model_id !== "string") {
-      return [];
-    }
-    return [{ stage: row.stage, tier: row.tier, modelId: row.model_id }];
-  });
-  const developQuote = styleDevelopCost(
-    pickDraftQuote(routes, catalog, "rewrite", "chat"),
-    pickDraftQuote(routes, catalog, "still", "image"),
-  );
 
   const isOwner = membership.role === "owner";
+  let monthlyAmountMinor: number | null = null;
+  let planCurrency: string | null = null;
+  let ownSubscription: Awaited<ReturnType<typeof readOwnSubscription>> = null;
+  let planLoadFailed = false;
+  try {
+    const price = await readBillingSettings();
+    ownSubscription = await readOwnSubscription(membership.organization_id);
+    monthlyAmountMinor = price?.monthlyAmountMinor ?? null;
+    planCurrency = price?.currency ?? null;
+  } catch {
+    planLoadFailed = true;
+  }
+  const grokStatus = await readOrganizationGrokKeyStatus(membership.organization_id);
   const membersSection = settingsSection("members");
+  const planSection = settingsSection("plan");
   const generalSection = settingsSection("general");
   const stylesSection = settingsSection("visual-styles");
   const wordsSection = settingsSection("banned-words");
@@ -414,6 +424,32 @@ async function SettingsContent() {
             <InviteMemberForm />
           </div>
         ) : null}
+      </SettingsCard>
+
+      <SettingsCard id={planSection.id} title={planSection.title} description={planSection.description}>
+        <PlanSection
+          monthlyAmountMinor={monthlyAmountMinor}
+          currency={planCurrency}
+          isOwner={isOwner}
+          subscription={ownSubscription}
+          notice={planNotice}
+          loadFailed={planLoadFailed}
+        />
+      </SettingsCard>
+
+      <SettingsCard id="grok-key" title="Grok key" description="One key for this organization. Generation uses this key.">
+        {grokStatus.ok ? (
+          <p className="text-sm text-text">{maskedSuffix(grokStatus.suffix)}</p>
+        ) : (
+          <p role="alert" className="text-sm text-text">
+            The Grok key could not be loaded.
+          </p>
+        )}
+        {isOwner ? (
+          <GrokKeyForm />
+        ) : (
+          <p className="text-sm text-text-muted">Only the owner can change the Grok key.</p>
+        )}
       </SettingsCard>
 
       <SettingsCard
@@ -497,11 +533,7 @@ async function SettingsContent() {
                     />
                     <DevelopVisualStyleForm
                       styleId={style.id}
-                      ready={developQuote.ok}
                       busy={developing.has(style.id)}
-                      textPrice={developQuote.ok ? developQuote.textPrice : 0}
-                      picturePrice={developQuote.ok ? developQuote.picturePrice : 0}
-                      total={developQuote.ok ? developQuote.total : 0}
                     />
                     <AddStyleReferenceForm styleId={style.id} />
                     <div className="flex flex-wrap gap-2">

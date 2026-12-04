@@ -6,6 +6,7 @@ import {
   requireMember,
 } from "../../../../../lib/auth/require-member";
 import { readTargetSeconds } from "../../../../../lib/projects/episode-card";
+import { assertGenerationAllowed } from "../../../../../lib/jobs/generation-allowed";
 import { spawnSubmit } from "../../../../../lib/jobs/spawn-submit";
 import {
   beatValidationMessage,
@@ -38,6 +39,7 @@ type Opened =
   | {
       ok: true;
       episodeId: string;
+      organizationId: string;
       supabase: Awaited<ReturnType<typeof createClient>>;
     };
 
@@ -80,7 +82,7 @@ async function openEpisode(episodeParam: string): Promise<Opened> {
     return { ok: false, response: apiError(404, "forbidden", "That episode could not be found.") };
   }
 
-  return { ok: true, episodeId, supabase };
+  return { ok: true, episodeId, organizationId: member.organizationId, supabase };
 }
 
 function readPlan(data: {
@@ -233,6 +235,11 @@ export async function POST(
     return apiError(400, "validation", beatValidationMessage);
   }
 
+  const allowed = await assertGenerationAllowed(opened.organizationId);
+  if (!allowed.ok) {
+    return apiError(409, "validation", allowed.message);
+  }
+
   const started = await opened.supabase.rpc("enqueue_beats", { episode_id: opened.episodeId });
   if (started.error) {
     const mapped = mapBeatRpcError(started.error.message);
@@ -246,7 +253,7 @@ export async function POST(
     return apiError(400, "validation", beatValidationMessage);
   }
 
-  await spawnSubmit(started.data);
+  await spawnSubmit(started.data, opened.organizationId);
   revalidatePath(`/episodes/${opened.episodeId}/script`);
   revalidatePath(`/episodes/${opened.episodeId}/raw`);
   return Response.json({ jobId: started.data }, { status: 202 });

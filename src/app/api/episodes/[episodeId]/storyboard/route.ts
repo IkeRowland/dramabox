@@ -10,6 +10,7 @@ import {
   storyboardValidationMessage,
   type StoryboardHttpError,
 } from "../../../../../lib/jobs/storyboard-http";
+import { assertGenerationAllowed } from "../../../../../lib/jobs/generation-allowed";
 import { spawnSubmit } from "../../../../../lib/jobs/spawn-submit";
 import { parseEpisodeId } from "../../../../../lib/script/save-raw";
 import { createClient } from "../../../../../lib/supabase/server";
@@ -72,6 +73,11 @@ export async function POST(
     return apiError(404, "forbidden", "That episode could not be found.");
   }
 
+  const allowed = await assertGenerationAllowed(member.organizationId);
+  if (!allowed.ok) {
+    return apiError(409, "validation", allowed.message);
+  }
+
   const started = await supabase.rpc("enqueue_storyboard", { episode_id: episodeId });
   if (started.error) {
     const mapped = mapStoryboardRpcError(started.error.message);
@@ -85,7 +91,7 @@ export async function POST(
     return apiError(400, "validation", storyboardValidationMessage);
   }
 
-  await spawnSubmit(started.data);
+  await spawnSubmit(started.data, member.organizationId);
   revalidatePath(`/episodes/${episodeId}/shots`);
   return Response.json({ jobId: started.data }, { status: 202 });
 }

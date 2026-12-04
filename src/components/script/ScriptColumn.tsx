@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { api } from "../../lib/api";
 import type { Fact } from "../../lib/domain/fact";
 import type { FactContradiction } from "../../lib/facts/contradiction";
+import { rewriteConfirmCopy } from "../../lib/jobs/generation-gate";
 import type { RewritePhase } from "../../lib/jobs/quote";
 import {
   characterCountLabel,
@@ -147,6 +148,7 @@ function ScriptColumnEditor({
   const [statusLine, setStatusLine] = useState(notice);
   const [rewriteLocal, setRewriteLocal] = useState<"idle" | "running">("idle");
   const [rewriteError, setRewriteError] = useState("");
+  const [rewriteConfirm, setRewriteConfirm] = useState<null | "start" | "again">(null);
   const [unlockArmed, setUnlockArmed] = useState(false);
   const [planReady, setPlanReady] = useState(() =>
     rewritePlanReady({
@@ -418,7 +420,7 @@ function ScriptColumnEditor({
             enabled={rewriteAgainEnabled}
             disabledReason={againReason}
             onClick={() => {
-              void rewriteAgain();
+              setRewriteConfirm("again");
             }}
           >
             <RefreshIcon />
@@ -493,15 +495,36 @@ function ScriptColumnEditor({
             {statusText}
           </p>
         ) : null}
-        {showStart ? (
+        {showStart && rewriteConfirm !== "start" ? (
           <PrimaryButton
             className="self-start"
             data-script-action="start-rewrite"
             disabled={!planReady}
-            onClick={() => void startRewrite()}
+            onClick={() => setRewriteConfirm("start")}
           >
             {startRewriteLabel}
           </PrimaryButton>
+        ) : null}
+        {rewriteConfirm ? (
+          <div className="flex shrink-0 flex-col gap-2" data-generation-confirm>
+            <p className="text-sm text-text">{rewriteConfirmCopy}</p>
+            <div className="flex flex-wrap gap-2">
+              <SecondaryButton className="self-start" onClick={() => setRewriteConfirm(null)}>
+                Cancel
+              </SecondaryButton>
+              <PrimaryButton
+                className="self-start"
+                onClick={() => {
+                  const kind = rewriteConfirm;
+                  setRewriteConfirm(null);
+                  if (kind === "start") void startRewrite();
+                  if (kind === "again") void rewriteAgain();
+                }}
+              >
+                Confirm
+              </PrimaryButton>
+            </div>
+          </div>
         ) : null}
         {showRecover ? (
           <SecondaryButton className="self-start" data-script-action="recover" onClick={() => void recoverRewrite()}>

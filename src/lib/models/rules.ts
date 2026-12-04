@@ -12,7 +12,6 @@ export const modelTasks = [
   { stage: "motion", label: "Motion", modality: "video" },
   { stage: "video", label: "Video", modality: "video" },
   { stage: "voice", label: "Voice", modality: "voice" },
-  { stage: "lipsync", label: "Lip-sync", modality: "lipsync" },
 ] as const;
 
 export type ModelTaskStage = (typeof modelTasks)[number]["stage"];

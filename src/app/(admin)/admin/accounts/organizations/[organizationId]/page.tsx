@@ -18,6 +18,8 @@ import {
   type LedgerRow,
   type OrganizationBilling,
 } from "../../../../../../lib/billing/store";
+import { readOrganizationGrokKeyStatus } from "../../../../../../lib/organizations/grok-key";
+import { maskedSuffix } from "../../../../../../lib/providers/credentials";
 import { AdjustForm } from "../../../billing/adjust-form";
 import { ConfirmAccessAction } from "../../confirm-action";
 
@@ -93,6 +95,7 @@ export async function OrganizationAccountRecord({
     }
   }
   const operatorReference = account ? randomUUID() : "";
+  const grokStatus = account ? await readOrganizationGrokKeyStatus(account.organizationId) : null;
 
   return (
     <main className="mx-auto flex w-full max-w-[880px] flex-col gap-4 px-6 py-8">
@@ -129,6 +132,12 @@ export async function OrganizationAccountRecord({
             <div>
               <dt className="text-text-muted">Concurrency cap</dt>
               <dd className="text-text">{account.concurrencyCap}</dd>
+            </div>
+            <div>
+              <dt className="text-text-muted">Grok key</dt>
+              <dd className="text-text">
+                {grokStatus?.ok ? maskedSuffix(grokStatus.suffix) : "The Grok key could not be loaded."}
+              </dd>
             </div>
           </dl>
           <div className="flex flex-col gap-2">

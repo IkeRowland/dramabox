@@ -11,10 +11,11 @@ const page = readFileSync("src/app/(studio)/(chrome)/settings/page.tsx", "utf8")
 const chrome = readFileSync("src/components/settings/SettingsChrome.tsx", "utf8");
 const actions = readFileSync("src/app/(studio)/(chrome)/settings/actions.ts", "utf8");
 
-test("the settings nav is Studio and the five sections", () => {
+test("the settings nav is Studio and the six sections", () => {
   expect(settingsGroupLabel).toBe("Studio");
   expect(settingsSections.map((section) => section.label)).toEqual([
     "Members",
+    "Plan",
     "General",
     "Visual styles",
     "Banned words",
@@ -22,6 +23,7 @@ test("the settings nav is Studio and the five sections", () => {
   ]);
   expect(settingsSections.map((section) => section.id)).toEqual([
     "members",
+    "plan",
     "general",
     "visual-styles",
     "banned-words",
@@ -51,6 +53,7 @@ test("the settings frame is a 220px nav and an 880px stack of raised cards", () 
   expect(page).toContain('id={stylesSection.id}');
   expect(page).toContain('id={wordsSection.id}');
   expect(page).toContain('settingsSection("members")');
+  expect(page).toContain('settingsSection("plan")');
   expect(page).toContain('settingsSection("general")');
   expect(page).toContain('settingsSection("visual-styles")');
   expect(page).toContain('settingsSection("banned-words")');

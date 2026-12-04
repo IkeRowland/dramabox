@@ -88,7 +88,7 @@ test("selectChatDraft keeps the single public-list match until a route is used",
   });
 });
 
-test("task routes stay on the eight model tasks and the pills read assigned names", () => {
+test("task routes stay on the model tasks and the pills read assigned names", () => {
   expect(modelTasks.map((task) => task.stage)).toEqual([
     "rewrite",
     "extract",
@@ -97,13 +97,13 @@ test("task routes stay on the eight model tasks and the pills read assigned name
     "motion",
     "video",
     "voice",
-    "lipsync",
   ]);
   const stages: string[] = modelTasks.map((task) => task.stage);
   expect(stages).not.toContain("ingest");
   expect(stages).not.toContain("merge");
+  expect(stages).not.toContain("lipsync");
   expect(modalityForTask("rewrite")).toBe("chat");
-  expect(modalityForTask("lipsync")).toBe("lipsync");
+  expect(modalityForTask("lipsync")).toBeNull();
   expect(modalityForTask("ingest")).toBeNull();
 
   expect(
@@ -161,18 +161,17 @@ test("the catalog migration rejects a live price at cost and does not seed a mod
   expect(sql).not.toContain("'merge'");
 
   const page = readFileSync("src/app/(admin)/admin/models/page.tsx", "utf8");
-  const form = readFileSync("src/app/(admin)/admin/models/catalog-form.tsx", "utf8");
   const plan = readFileSync("src/lib/models/plan.ts", "utf8");
-  const actions = readFileSync("src/app/(admin)/admin/models/actions.ts", "utf8");
   const pill = readFileSync("src/components/studio/ModelPill.tsx", "utf8");
   const bar = readFileSync("src/components/studio/StudioTopBar.tsx", "utf8");
-  const joined = [page, form, plan, actions, pill, bar].join("\n");
-  expect(form).toContain("Markup");
-  expect(form).toContain("MuAPI key");
-  expect(form).toContain("Grok key");
-  expect(form).not.toContain("Request body");
-  expect(form).not.toContain("Latest cost");
-  expect(form).not.toContain("Credit price");
+  const joined = [page, plan, pill, bar].join("\n");
+  expect(page).toContain("own Grok key");
+  expect(page).not.toContain("Markup");
+  expect(page).not.toContain("MuAPI");
+  expect(page).not.toContain("Request body");
+  expect(page).not.toContain("Latest cost");
+  expect(page).not.toContain("Credit price");
+  expect(page).not.toMatch(/<form/i);
   expect(plan).toContain("modelTasks");
   expect(pill).toContain("modelMenuRows");
   expect(pill).toContain("Draft");

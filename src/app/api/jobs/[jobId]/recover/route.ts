@@ -4,6 +4,7 @@ import {
   publicAccessCode,
   requireMember,
 } from "../../../../../lib/auth/require-member";
+import { assertGenerationAllowed } from "../../../../../lib/jobs/generation-allowed";
 import {
   parseRewriteBody,
   rewriteValidationMessage,
@@ -94,6 +95,11 @@ export async function POST(
     row.stage === "beats";
   if (!recoverableStage || row.status !== "recoverable") {
     return apiError(409, "validation", "That job cannot be recovered.");
+  }
+
+  const allowed = await assertGenerationAllowed(member.organizationId);
+  if (!allowed.ok) {
+    return apiError(409, "validation", allowed.message);
   }
 
   return Response.json({ jobId }, { status: 202 });

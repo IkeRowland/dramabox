@@ -1,0 +1,252 @@
+export const XAI_API_BASE = "https://api.x.ai/v1";
+
+export const grokTextModel = "grok-4.7";
+export const grokImageModel = "grok-imagine-image-2.0";
+export const grokVideoModel = "grok-imagine-video-1.5";
+export const grokSpeechModel = "grok-tts";
+
+export const rejectedGrokKeyJobMessage = "xAI rejected the Grok key.";
+export const grokRequestFailedMessage = "The Grok request failed.";
+
+export type GrokJobPatch = {
+  model_id: string;
+  usage: unknown | null;
+  status: "succeeded" | "failed";
+  failure_reason: string | null;
+  output_text: string | null;
+};
+
+export type GrokCall =
+  | {
+      ok: true;
+      modelId: string;
+      usage: unknown | null;
+      output: string | null;
+    }
+  | {
+      ok: false;
+      modelId: string;
+      usage: null;
+      output: null;
+      message: string;
+    };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readUsage(payload: unknown): unknown | null {
+  if (!isRecord(payload) || !Object.hasOwn(payload, "usage")) return null;
+  const usage = payload.usage;
+  if (usage === null || typeof usage !== "object") return null;
+  return usage;
+}
+
+function readText(payload: unknown): string | null {
+  if (!isRecord(payload) || !Array.isArray(payload.output)) return null;
+  const parts: string[] = [];
+  for (const item of payload.output) {
+    if (!isRecord(item)) continue;
+    if (typeof item.content === "string" && item.content.trim() !== "") parts.push(item.content);
+    if (!Array.isArray(item.content)) continue;
+    for (const block of item.content) {
+      if (!isRecord(block) || typeof block.text !== "string") continue;
+      parts.push(block.text);
+    }
+  }
+  const text = parts.join("").trim();
+  return text === "" ? null : text;
+}
+
+function readMedia(payload: unknown): string | null {
+  if (!isRecord(payload)) return null;
+  if (isRecord(payload.video) && typeof payload.video.url === "string" && payload.video.url.trim() !== "") {
+    return payload.video.url;
+  }
+  if (typeof payload.url === "string" && payload.url.trim() !== "") return payload.url;
+  if (!Array.isArray(payload.data) || !isRecord(payload.data[0])) return null;
+  const first = payload.data[0];
+  if (typeof first.url === "string" && first.url.trim() !== "") return first.url;
+  if (typeof first.b64_json === "string" && first.b64_json.trim() !== "") return first.b64_json;
+  return null;
+}
+
+async function postJson(
+  secret: string,
+  path: string,
+  model: string,
+  body: Record<string, unknown>,
+  readOutput: (payload: unknown) => string | null,
+  fetchImpl: typeof fetch,
+): Promise<GrokCall> {
+  let response: Response;
+  try {
+    response = await fetchImpl(`${XAI_API_BASE}${path}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${secret}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+      redirect: "manual",
+      cache: "no-store",
+      signal: AbortSignal.timeout(60_000),
+    });
+  } catch {
+    return { ok: false, modelId: model, usage: null, output: null, message: grokRequestFailedMessage };
+  }
+
+  if (response.status === 401 || response.status === 403) {
+    await response.body?.cancel().catch(() => undefined);
+    return { ok: false, modelId: model, usage: null, output: null, message: rejectedGrokKeyJobMessage };
+  }
+
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    return { ok: false, modelId: model, usage: null, output: null, message: grokRequestFailedMessage };
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    return { ok: false, modelId: model, usage: null, output: null, message: grokRequestFailedMessage };
+  }
+
+  return {
+    ok: true,
+    modelId: model,
+    usage: readUsage(payload),
+    output: readOutput(payload),
+  };
+}
+
+export function patchFromGrok(result: GrokCall): GrokJobPatch {
+  if (!result.ok) {
+    return {
+      model_id: result.modelId,
+      usage: null,
+      status: "failed",
+      failure_reason: result.message,
+      output_text: null,
+    };
+  }
+  if (result.output === null || result.output.trim() === "") {
+    return {
+      model_id: result.modelId,
+      usage: result.usage,
+      status: "failed",
+      failure_reason: grokRequestFailedMessage,
+      output_text: null,
+    };
+  }
+  return {
+    model_id: result.modelId,
+    usage: result.usage,
+    status: "succeeded",
+    failure_reason: null,
+    output_text: result.output,
+  };
+}
+
+export function grokText(secret: string, prompt: string, fetchImpl: typeof fetch = fetch): Promise<GrokCall> {
+  return postJson(
+    secret,
+    "/responses",
+    grokTextModel,
+    { model: grokTextModel, input: prompt },
+    readText,
+    fetchImpl,
+  );
+}
+
+export function grokImage(secret: string, prompt: string, fetchImpl: typeof fetch = fetch): Promise<GrokCall> {
+  return postJson(
+    secret,
+    "/images/generations",
+    grokImageModel,
+    { model: grokImageModel, prompt },
+    readMedia,
+    fetchImpl,
+  );
+}
+
+export function grokVideo(
+  secret: string,
+  prompt: string,
+  fetchImpl: typeof fetch = fetch,
+  options?: { audio?: boolean },
+): Promise<GrokCall> {
+  const body: Record<string, unknown> = { model: grokVideoModel, prompt };
+  if (options && typeof options.audio === "boolean") body.generate_audio = options.audio;
+  return postJson(secret, "/videos/generations", grokVideoModel, body, readMedia, fetchImpl);
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  return Buffer.from(bytes).toString("base64");
+}
+
+export function grokSpeech(secret: string, text: string, fetchImpl: typeof fetch = fetch): Promise<GrokCall> {
+  return postSpeech(secret, text, fetchImpl);
+}
+
+async function postSpeech(secret: string, text: string, fetchImpl: typeof fetch): Promise<GrokCall> {
+  let response: Response;
+  try {
+    response = await fetchImpl(`${XAI_API_BASE}/tts`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${secret}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ text, language: "en" }),
+      redirect: "manual",
+      cache: "no-store",
+      signal: AbortSignal.timeout(60_000),
+    });
+  } catch {
+    return { ok: false, modelId: grokSpeechModel, usage: null, output: null, message: grokRequestFailedMessage };
+  }
+
+  if (response.status === 401 || response.status === 403) {
+    await response.body?.cancel().catch(() => undefined);
+    return { ok: false, modelId: grokSpeechModel, usage: null, output: null, message: rejectedGrokKeyJobMessage };
+  }
+
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    return { ok: false, modelId: grokSpeechModel, usage: null, output: null, message: grokRequestFailedMessage };
+  }
+
+  const type = response.headers.get("content-type") ?? "";
+  if (type.includes("json")) {
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      return { ok: false, modelId: grokSpeechModel, usage: null, output: null, message: grokRequestFailedMessage };
+    }
+    return {
+      ok: true,
+      modelId: grokSpeechModel,
+      usage: readUsage(payload),
+      output: readMedia(payload),
+    };
+  }
+
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(await response.arrayBuffer());
+  } catch {
+    return { ok: false, modelId: grokSpeechModel, usage: null, output: null, message: grokRequestFailedMessage };
+  }
+  if (bytes.byteLength === 0) {
+    return { ok: false, modelId: grokSpeechModel, usage: null, output: null, message: grokRequestFailedMessage };
+  }
+  return {
+    ok: true,
+    modelId: grokSpeechModel,
+    usage: null,
+    output: bytesToBase64(bytes),
+  };
+}

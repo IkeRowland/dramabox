@@ -1,0 +1,387 @@
+import type { ExtractKind } from "../domain/job";
+import { mapFactRow } from "../facts/save-fact";
+import { rewritePrompt, sortFacts } from "../facts/rewrite-prompt";
+import { grokRequestFailedMessage, type GrokJobPatch } from "../grok/client";
+import {
+  buildBeatPrompt,
+  buildStylePrompt,
+  parseStyleDevelop,
+  type StyleDevelopText,
+  type StyleReferenceKind,
+  type StyleRole,
+} from "../prompts/build";
+import { extractPrompt } from "../assets/extract-prompt";
+import { createAdminClient } from "../supabase/admin";
+
+export type GrokStage = "rewrite" | "beats" | "extract" | "style" | "motion" | "video";
+
+export type GrokStylePart = "text" | "style" | "light" | "camera";
+
+export type GrokJob = {
+  id: string;
+  organizationId: string;
+  stage: GrokStage;
+  episodeId: string | null;
+  extractKind: ExtractKind | null;
+  visualStyleId: string | null;
+  stylePart: GrokStylePart | null;
+  prompt: string;
+  ownerImageRoles: StyleRole[];
+};
+
+const textStages = new Set<GrokStage>(["rewrite", "beats", "extract", "style"]);
+const videoStages = new Set<GrokStage>(["motion", "video"]);
+
+export function isPostedGrokStage(stage: string): stage is GrokStage {
+  return textStages.has(stage as GrokStage) || videoStages.has(stage as GrokStage);
+}
+
+function isExtractKind(value: unknown): value is ExtractKind {
+  return value === "character" || value === "scene" || value === "prop";
+}
+
+function isStylePart(value: unknown): value is GrokStylePart {
+  return value === "text" || value === "style" || value === "light" || value === "camera";
+}
+
+function isStyleRole(value: string): value is StyleRole {
+  return value === "style" || value === "light" || value === "camera";
+}
+
+function isReferenceKind(value: string): value is StyleReferenceKind {
+  return value === "image" || value === "clip" || value === "url";
+}
+
+type Admin = ReturnType<typeof createAdminClient>;
+
+function adminOrNull(): Admin | null {
+  try {
+    return createAdminClient();
+  } catch {
+    return null;
+  }
+}
+
+async function episodePrompt(
+  admin: Admin,
+  job: { organizationId: string; episodeId: string; stage: GrokStage; extractKind: ExtractKind | null },
+): Promise<string> {
+  const episode = await admin
+    .from("episodes")
+    .select("raw_text, script, target_seconds, season_id")
+    .eq("id", job.episodeId)
+    .eq("organization_id", job.organizationId)
+    .maybeSingle();
+  const row = episode.data as {
+    raw_text?: unknown;
+    script?: unknown;
+    target_seconds?: unknown;
+    season_id?: unknown;
+  } | null;
+  if (episode.error || !row) return "";
+
+  if (job.stage === "beats") {
+    const raw = typeof row.raw_text === "string" ? row.raw_text : "";
+    const seconds = typeof row.target_seconds === "number" ? row.target_seconds : 0;
+    if (raw.trim() === "" || seconds <= 0) return "";
+    return buildBeatPrompt(raw, seconds);
+  }
+
+  if (job.stage === "extract") {
+    const script = typeof row.script === "string" ? row.script : "";
+    if (!job.extractKind || script.trim() === "") return "";
+    return extractPrompt(job.extractKind, script, [], []);
+  }
+
+  const raw = typeof row.raw_text === "string" ? row.raw_text : "";
+  if (raw.trim() === "") return "";
+  const seconds = typeof row.target_seconds === "number" ? row.target_seconds : 0;
+  const beatsRead = await admin
+    .from("episode_beats")
+    .select("position, body")
+    .eq("episode_id", job.episodeId)
+    .eq("organization_id", job.organizationId)
+    .order("position", { ascending: true });
+  const beats = ((beatsRead.data ?? []) as Array<{ body?: unknown }>)
+    .map((beat) => (typeof beat.body === "string" ? beat.body.trim() : ""))
+    .filter((body) => body !== "");
+  const factsRead = await admin
+    .from("facts")
+    .select("id, episode_id, kind, subject, statement, still_true, source_episode_id, from_scene, until_scene")
+    .eq("episode_id", job.episodeId)
+    .eq("organization_id", job.organizationId);
+  const facts = sortFacts(
+    ((factsRead.data ?? []) as unknown[]).flatMap((factRow) => {
+      const fact = mapFactRow(factRow);
+      return fact ? [fact] : [];
+    }),
+  );
+  let worldRules = "";
+  if (typeof row.season_id === "string") {
+    const season = await admin.from("seasons").select("world_rules").eq("id", row.season_id).maybeSingle();
+    const rules = (season.data as { world_rules?: unknown } | null)?.world_rules;
+    if (typeof rules === "string") worldRules = rules;
+  }
+  const plan = seconds > 0 && beats.length > 0 ? { targetSeconds: seconds, beats } : null;
+  return rewritePrompt(raw, facts, null, plan, null, null, { worldRules });
+}
+
+async function stylePrompt(
+  admin: Admin,
+  organizationId: string,
+  styleId: string,
+): Promise<{ prompt: string; ownerImageRoles: StyleRole[] }> {
+  const style = await admin
+    .from("visual_styles")
+    .select("brief")
+    .eq("id", styleId)
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+  const brief = (style.data as { brief?: unknown } | null)?.brief;
+  if (style.error || typeof brief !== "string") return { prompt: "", ownerImageRoles: [] };
+
+  const listed = await admin
+    .from("visual_style_references")
+    .select("origin, kind, role, take_note, leave_note, rights_confirmed, extract")
+    .eq("style_id", styleId)
+    .eq("organization_id", organizationId)
+    .eq("origin", "owner");
+  const references = ((listed.data ?? []) as Array<Record<string, unknown>>).flatMap((reference) => {
+    if (typeof reference.kind !== "string" || !isReferenceKind(reference.kind)) return [];
+    if (typeof reference.role !== "string" || !isStyleRole(reference.role)) return [];
+    if (reference.rights_confirmed !== true) return [];
+    const page = typeof reference.extract === "string" ? reference.extract : undefined;
+    return [
+      {
+        kind: reference.kind,
+        role: reference.role,
+        take: typeof reference.take_note === "string" ? reference.take_note : "",
+        leave: typeof reference.leave_note === "string" ? reference.leave_note : "",
+        rightsConfirmed: true,
+        page,
+      },
+    ];
+  });
+  const ownerImageRoles = references.filter((reference) => reference.kind === "image").map((reference) => reference.role);
+  return { prompt: buildStylePrompt(brief, references), ownerImageRoles };
+}
+
+export async function loadGrokJob(jobId: string, organizationId: string): Promise<GrokJob | null> {
+  const admin = adminOrNull();
+  if (!admin) return null;
+  const loaded = await admin
+    .from("jobs")
+    .select("id, organization_id, episode_id, stage, extract_kind, visual_style_id, style_part")
+    .eq("id", jobId)
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+  const row = loaded.data as {
+    id?: unknown;
+    organization_id?: unknown;
+    episode_id?: unknown;
+    stage?: unknown;
+    extract_kind?: unknown;
+    visual_style_id?: unknown;
+    style_part?: unknown;
+  } | null;
+  if (loaded.error || !row || row.id !== jobId || row.organization_id !== organizationId) return null;
+  if (typeof row.stage !== "string" || !isPostedGrokStage(row.stage)) return null;
+
+  const episodeId = typeof row.episode_id === "string" ? row.episode_id : null;
+  const visualStyleId = typeof row.visual_style_id === "string" ? row.visual_style_id : null;
+  const extractKind = isExtractKind(row.extract_kind) ? row.extract_kind : null;
+  const stylePart = isStylePart(row.style_part) ? row.style_part : null;
+  const job: GrokJob = {
+    id: jobId,
+    organizationId,
+    stage: row.stage,
+    episodeId,
+    extractKind,
+    visualStyleId,
+    stylePart,
+    prompt: "",
+    ownerImageRoles: [],
+  };
+
+  if (row.stage === "motion" || row.stage === "video") return job;
+  if (row.stage === "style") {
+    if (!visualStyleId) return job;
+    if (stylePart && stylePart !== "text") return job;
+    const built = await stylePrompt(admin, organizationId, visualStyleId);
+    job.prompt = built.prompt;
+    job.ownerImageRoles = built.ownerImageRoles;
+    return job;
+  }
+  if (!episodeId) return job;
+  job.prompt = await episodePrompt(admin, {
+    organizationId,
+    episodeId,
+    stage: row.stage,
+    extractKind,
+  });
+  return job;
+}
+
+function jobColumns(patch: GrokJobPatch): {
+  model_id: string;
+  usage: unknown | null;
+  status: "succeeded" | "failed";
+  failure_reason: string | null;
+  output_text: string | null;
+} {
+  return {
+    model_id: patch.model_id,
+    usage: patch.usage,
+    status: patch.status,
+    failure_reason: patch.failure_reason,
+    output_text: patch.output_text,
+  };
+}
+
+async function applyText(admin: Admin, job: GrokJob, text: string): Promise<boolean> {
+  if (job.stage === "rewrite" && job.episodeId) {
+    const saved = await admin
+      .from("episodes")
+      .update({ script: text })
+      .eq("id", job.episodeId)
+      .eq("organization_id", job.organizationId);
+    return !saved.error;
+  }
+  if (job.stage === "beats" && job.episodeId) {
+    const bodies = text.split("\n").flatMap((line) => {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("Beat:")) return [];
+      const body = trimmed.slice("Beat:".length).trim();
+      return body === "" ? [] : [body];
+    });
+    if (bodies.length === 0) return false;
+    const removed = await admin
+      .from("episode_beats")
+      .delete()
+      .eq("episode_id", job.episodeId)
+      .eq("organization_id", job.organizationId);
+    if (removed.error) return false;
+    const inserted = await admin.from("episode_beats").insert(
+      bodies.map((body, index) => ({
+        episode_id: job.episodeId,
+        organization_id: job.organizationId,
+        position: index + 1,
+        body,
+      })),
+    );
+    return !inserted.error;
+  }
+  return true;
+}
+
+export async function recordGrokJob(job: GrokJob, patch: GrokJobPatch): Promise<void> {
+  const admin = adminOrNull();
+  if (!admin) return;
+  let next = patch;
+  if (patch.status === "succeeded" && patch.output_text && (job.stage === "rewrite" || job.stage === "beats")) {
+    const applied = await applyText(admin, job, patch.output_text);
+    if (!applied) {
+      next = {
+        ...patch,
+        status: "failed",
+        failure_reason: grokRequestFailedMessage,
+      };
+    }
+  }
+  await admin.from("jobs").update(jobColumns(next)).eq("id", job.id).eq("organization_id", job.organizationId);
+}
+
+export async function saveStyleText(job: GrokJob, parsed: StyleDevelopText): Promise<void> {
+  if (!job.visualStyleId) return;
+  const admin = adminOrNull();
+  if (!admin) return;
+  await admin
+    .from("visual_styles")
+    .update({
+      look_line: parsed.lookLine,
+      description: parsed.description,
+      prompt_fragment: parsed.prompt,
+      rules: parsed.rules,
+    })
+    .eq("id", job.visualStyleId)
+    .eq("organization_id", job.organizationId);
+}
+
+async function storePictureBytes(admin: Admin, path: string, output: string): Promise<boolean> {
+  let bytes: Uint8Array;
+  let contentType = "image/png";
+  if (output.startsWith("https://") || output.startsWith("http://")) {
+    try {
+      const response = await fetch(output, { redirect: "manual", cache: "no-store" });
+      if (!response.ok) return false;
+      contentType = response.headers.get("content-type") ?? contentType;
+      bytes = new Uint8Array(await response.arrayBuffer());
+    } catch {
+      return false;
+    }
+  } else {
+    try {
+      bytes = Uint8Array.from(Buffer.from(output, "base64"));
+    } catch {
+      return false;
+    }
+  }
+  if (bytes.byteLength === 0) return false;
+  const uploaded = await admin.storage.from("style-references").upload(path, bytes, {
+    contentType,
+    upsert: true,
+  });
+  return !uploaded.error;
+}
+
+export async function recordStylePicture(job: GrokJob, part: StyleRole, patch: GrokJobPatch): Promise<void> {
+  if (!job.visualStyleId) return;
+  const admin = adminOrNull();
+  if (!admin) return;
+  await admin.from("jobs").insert({
+    organization_id: job.organizationId,
+    episode_id: null,
+    shot_id: null,
+    stage: "style",
+    status: patch.status,
+    balance_kind: "sandbox",
+    visual_style_id: job.visualStyleId,
+    style_part: part,
+    ...jobColumns(patch),
+  });
+  if (patch.status !== "succeeded" || !patch.output_text) return;
+  const path = `${job.organizationId}/${job.visualStyleId}/generated/${part}`;
+  const stored = await storePictureBytes(admin, path, patch.output_text);
+  if (!stored) return;
+  const existing = await admin
+    .from("visual_style_references")
+    .select("id")
+    .eq("style_id", job.visualStyleId)
+    .eq("role", part)
+    .eq("origin", "generated")
+    .maybeSingle();
+  if (existing.data && typeof (existing.data as { id?: unknown }).id === "string") {
+    await admin
+      .from("visual_style_references")
+      .update({ storage_path: path, source_url: null, kind: "image" })
+      .eq("id", (existing.data as { id: string }).id);
+    return;
+  }
+  await admin.from("visual_style_references").insert({
+    style_id: job.visualStyleId,
+    organization_id: job.organizationId,
+    origin: "generated",
+    kind: "image",
+    role: part,
+    take_note: "",
+    leave_note: "",
+    rights_confirmed: false,
+    source_url: null,
+    storage_path: path,
+    extract: null,
+  });
+}
+
+export function styleTextSaved(output: string): StyleDevelopText | null {
+  return parseStyleDevelop(output);
+}

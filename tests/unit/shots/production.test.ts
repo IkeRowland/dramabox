@@ -248,7 +248,9 @@ test("the video route paints one surface and does not start a render", () => {
   expect(page).toContain('stagePath="/shots"');
   expect(page).toContain("stageBlocks.storyboard");
   expect(page).toContain('from("shots")');
-  expect(page).toContain("assets(id, project_id, organization_id, kind, name, deleted_at, place_id)");
+  expect(page).toContain(
+    "assets(id, project_id, organization_id, kind, name, deleted_at, place_id, speech_note, speech_sample)",
+  );
   expect(page).toContain("buildTransitionPrompt");
   expect(surface).toContain("AddBridgeButton");
   expect(surface).toContain("DeleteBridgeButton");

@@ -13,6 +13,7 @@ import {
   type OperationsHome,
   type WebhookReceipt,
 } from "../../../lib/operations/store";
+import { formatMinor } from "../../../lib/billing/period";
 import { PauseLiveGenerationForm } from "./pause-form";
 
 const jobStatusOrder = ["queued", "running", "succeeded", "failed", "blocked", "recoverable"] as const;
@@ -80,7 +81,7 @@ export async function AdminHome({
         <h1 className="text-sm font-medium text-text">Operations</h1>
         <p className="text-sm text-text">{admin.email}</p>
         <p className="text-sm text-text-muted">
-          Counts and spend use this period. Outstanding credits are the current ledger sum.
+          Counts use this period. Fees collected are the applied charges in the period.
         </p>
         <form method="get" action="/admin" className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <TextField id="period-from" name="from" label="From" type="date" defaultValue={period.from} />
@@ -107,20 +108,24 @@ export async function AdminHome({
                 <dd className="text-text">{home.newOrganizations}</dd>
               </div>
               <div>
-                <dt className="text-text-muted">Sandbox credits outstanding</dt>
-                <dd className="text-text">{home.sandboxCreditsOutstanding}</dd>
+                <dt className="text-text-muted">Active monthly subscriptions</dt>
+                <dd className="text-text">{home.activeMonthlySubscriptions}</dd>
               </div>
               <div>
-                <dt className="text-text-muted">Live credits outstanding</dt>
-                <dd className="text-text">{home.liveCreditsOutstanding}</dd>
+                <dt className="text-text-muted">Active annual subscriptions</dt>
+                <dd className="text-text">{home.activeAnnualSubscriptions}</dd>
+              </div>
+              <div>
+                <dt className="text-text-muted">Fees collected</dt>
+                <dd className="text-text">
+                  {home.feesCurrency
+                    ? formatMinor(Number(home.feesCollectedMinor), home.feesCurrency)
+                    : home.feesCollectedMinor}
+                </dd>
               </div>
               <div>
                 <dt className="text-text-muted">Provider cost</dt>
                 <dd className="text-text">{home.providerCost}</dd>
-              </div>
-              <div>
-                <dt className="text-text-muted">Credit charges</dt>
-                <dd className="text-text">{home.creditCharges}</dd>
               </div>
             </dl>
             <h3 className="text-sm font-medium text-text">Jobs by status</h3>

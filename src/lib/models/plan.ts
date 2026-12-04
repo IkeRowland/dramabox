@@ -17,8 +17,8 @@ export type PlanSlot = {
 
 /**
  * Draft work stays on Grok's own API. Approved work uses MuAPI's stronger models.
- * Final rewrites, draft speech, and both lip-sync tiers are set here because the
- * task list needs a model for each of them and Grok cannot lip-sync an approved line.
+ * On-camera speech stays inside the Grok video clip. Off-camera speech is Grok speech.
+ * Grok has no lip-sync model, so the task list has no lip-sync stage.
  */
 export const productionPlan: readonly PlanSlot[] = [
   {
@@ -116,30 +116,6 @@ export const productionPlan: readonly PlanSlot[] = [
     fallbackUsd: 0.08,
     unit: "starting catalog price, final bill can differ",
     purpose: "Performed lines",
-  },
-  {
-    slot: "muapi-lipsync-draft",
-    providerId: "muapi",
-    displayName: "Sync lip-sync",
-    modality: "lipsync",
-    tier: "draft",
-    modelSlug: "sync-lipsync",
-    stages: ["lipsync"],
-    fallbackUsd: 0.04,
-    unit: "starting catalog price, final bill can differ",
-    purpose: "Lip-sync onto the approved line",
-  },
-  {
-    slot: "muapi-lipsync-final",
-    providerId: "muapi",
-    displayName: "Sync lip-sync",
-    modality: "lipsync",
-    tier: "final",
-    modelSlug: "sync-lipsync",
-    stages: ["lipsync"],
-    fallbackUsd: 0.04,
-    unit: "starting catalog price, final bill can differ",
-    purpose: "Lip-sync onto the approved line",
   },
 ];
 

@@ -1,5 +1,6 @@
 import type { Fact } from "../domain/fact";
 import type { AspectRatio } from "../domain/project";
+import type { LineDelivery } from "../domain/shot";
 import { sortFacts } from "../facts/rewrite-prompt";
 import { coveringFactInstruction, factLine, spanCoversScene } from "../facts/span";
 import type { AppliedFakeRewrite, FakeMuapiResult } from "../jobs/muapi-result";
@@ -599,4 +600,94 @@ const beatPromptLines = [
 
 export function buildBeatPrompt(rawText: string, targetSeconds: number): string {
   return `${beatPromptLines.join("\n")}\n\nLength: ${targetSeconds}\n\nRaw: ${rawText}`;
+}
+
+export const onCameraSpeechHeader = "Speak these lines in the clip. Match the mouth to the words.";
+export const offCameraSilenceLine = "Do not show a mouth speaking. These lines are not in the picture.";
+export const grokSpeechUrl = "https://api.x.ai/v1/tts";
+
+export type ShotSpeechLine = {
+  id: string;
+  speaker: string;
+  text: string;
+  delivery: LineDelivery;
+  speechNote: string;
+  speechSample: string;
+};
+
+export type SpeechRequest = {
+  lineId: string;
+  url: string;
+  body: {
+    text: string;
+    language: "en";
+  };
+};
+
+export type ShotSpeech = {
+  spokenBlock: string;
+  silenceBlock: string;
+  speechRequests: SpeechRequest[];
+  audio: boolean;
+};
+
+const offCameraDeliveries = new Set<LineDelivery>(["vo", "os", "phone"]);
+
+function keptSpeechText(value: string): string {
+  return value.trim();
+}
+
+export function buildShotSpeech(lines: readonly ShotSpeechLine[]): ShotSpeech {
+  const onCamera = lines.filter(
+    (line) => line.delivery === "on_camera" && keptSpeechText(line.text) !== "" && keptSpeechText(line.speaker) !== "",
+  );
+  const offCamera = lines.filter(
+    (line) => offCameraDeliveries.has(line.delivery) && keptSpeechText(line.text) !== "",
+  );
+  const spoken: string[] = [];
+  if (onCamera.length > 0) {
+    spoken.push(onCameraSpeechHeader);
+    const introduced = new Set<string>();
+    for (const line of onCamera) {
+      const speaker = keptSpeechText(line.speaker);
+      if (!introduced.has(speaker)) {
+        introduced.add(speaker);
+        const note = onCamera
+          .filter((item) => keptSpeechText(item.speaker) === speaker)
+          .map((item) => keptSpeechText(item.speechNote))
+          .find((item) => item !== "");
+        const sample = onCamera
+          .filter((item) => keptSpeechText(item.speaker) === speaker)
+          .map((item) => keptSpeechText(item.speechSample))
+          .find((item) => item !== "");
+        if (note) spoken.push(`${speaker}, speech: ${note}`);
+        if (sample) spoken.push(`${speaker}, sample: ${sample}`);
+      }
+      spoken.push(`${speaker}: ${keptSpeechText(line.text)}`);
+    }
+  }
+  return {
+    spokenBlock: spoken.join("\n"),
+    silenceBlock: offCamera.length > 0 ? offCameraSilenceLine : "",
+    speechRequests: offCamera.map((line) => ({
+      lineId: line.id,
+      url: grokSpeechUrl,
+      body: { text: keptSpeechText(line.text), language: "en" },
+    })),
+    audio: onCamera.length > 0,
+  };
+}
+
+export function shotVideoPrompt(picturePrompt: string, lines: readonly ShotSpeechLine[]): string {
+  if (lines.length === 0) return picturePrompt;
+  const speech = buildShotSpeech(lines);
+  const extras = [speech.spokenBlock, speech.silenceBlock].filter((part) => part !== "");
+  if (extras.length === 0) return picturePrompt;
+  const picture = picturePrompt.trim();
+  if (picture === "") return extras.join("\n\n");
+  return [picture, ...extras].join("\n\n");
+}
+
+export function shotClipAsksForAudio(prompt: string): boolean {
+  return prompt.includes(onCameraSpeechHeader);
 }

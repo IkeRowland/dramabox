@@ -53,10 +53,12 @@ test("the console is an admin frame and the studio link follows the grant", () =
   expect(page).toContain("admin.email");
   expect(page).toContain("New users");
   expect(page).toContain("New organizations");
-  expect(page).toContain("Sandbox credits outstanding");
-  expect(page).toContain("Live credits outstanding");
+  expect(page).toContain("Active monthly subscriptions");
+  expect(page).toContain("Active annual subscriptions");
+  expect(page).toContain("Fees collected");
   expect(page).toContain("Provider cost");
-  expect(page).toContain("Credit charges");
+  expect(page).not.toContain("Sandbox credits outstanding");
+  expect(page).not.toContain("Outstanding credits");
   expect(page).toContain("No webhook receipts yet.");
   expect(page).not.toContain("SettingsChrome");
   expect(page).not.toContain("SettingsCard");
