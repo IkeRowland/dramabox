@@ -16,6 +16,9 @@ export interface VisualStyle {
   id: string;
   organizationId: string;
   name: string;
+  brief: string;
+  lookLine: string;
+  description: string;
   promptFragment: string;
   position: number | null;
   retiredAt: string | null;

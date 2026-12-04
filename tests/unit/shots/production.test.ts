@@ -8,6 +8,8 @@ import { buildShotPrompt } from "../../../src/lib/prompts/build";
 import {
   aspectRatioLabel,
   boundReferencesLabel,
+  builtFromEarlierLock,
+  earlierLockNotice,
   emptyField,
   generateLabel,
   inspectorFooter,
@@ -94,6 +96,7 @@ test("empty video production keeps three columns, em dashes, and a disabled gene
   expect(html).toContain(emptyField);
   expect(html).toContain("disabled");
   expect(html).not.toContain("Shot 01");
+  expect(html).not.toContain("Add a bridge");
   expect(html).not.toContain("huobao");
 });
 
@@ -134,6 +137,104 @@ test("a saved shot shows its picture, length, spoken line, and video prompt", ()
   expect(html).toContain(generateLabel);
   expect(html).toContain("disabled");
   expect(html).not.toContain("data-empty-shot-row");
+  expect(html).not.toContain("Add a bridge");
+  expect(html).not.toContain(earlierLockNotice);
+
+  const earlier = renderToStaticMarkup(
+    createElement(VideoProduction, {
+      aspectRatio: "16:9",
+      resolution: "720p",
+      episodeId: "ep",
+      shots: [{ ...shot, earlierLock: true }],
+      selectedShotId: shot.id,
+    }),
+  );
+  expect(earlier).toContain(earlierLockNotice);
+  expect(builtFromEarlierLock("revision-a", "revision-b")).toBe(true);
+  expect(builtFromEarlierLock("revision-a", "revision-a")).toBe(false);
+  expect(builtFromEarlierLock(undefined, "revision-a")).toBe(false);
+});
+
+test("two cities offer a bridge and a bridge shot can be removed", () => {
+  const base = {
+    atmosphere: "Quiet.",
+    shotType: "wide",
+    cameraAngle: "eye level",
+    cameraMovement: "hold",
+    durationMs: 10000,
+    videoPrompt: null,
+    spokenLines: [] as string[],
+    references: [] as ProductionShot["references"],
+  };
+  const lagos: ProductionShot = {
+    ...base,
+    id: "shot-lagos",
+    number: 1,
+    description: "Sub-shot 1. Traffic fills the road.\nSub-shot 2. The lights change.",
+    placeName: "Lagos",
+    coverage: "dialogue",
+  };
+  const sameCity: ProductionShot = {
+    ...base,
+    id: "shot-market",
+    number: 2,
+    description: "Sub-shot 1. Ada stands in the market.\nSub-shot 2. Ada looks down the road.",
+    placeName: "Lagos",
+    coverage: "dialogue",
+  };
+  const sameHtml = renderToStaticMarkup(
+    createElement(VideoProduction, {
+      aspectRatio: "16:9",
+      resolution: "720p",
+      episodeId: "ep",
+      shots: [lagos, sameCity],
+    }),
+  );
+  expect(sameHtml).not.toContain("Add a bridge");
+
+  const abuja: ProductionShot = {
+    ...base,
+    id: "shot-abuja",
+    number: 2,
+    description: "Sub-shot 1. Ada stands at the gate.\nSub-shot 2. The gate stays shut.",
+    placeName: "Abuja",
+    coverage: "dialogue",
+    videoPrompt: "Traffic fills the road. into The gate stays shut.",
+  };
+  const between = renderToStaticMarkup(
+    createElement(VideoProduction, {
+      aspectRatio: "16:9",
+      resolution: "720p",
+      episodeId: "ep",
+      shots: [lagos, abuja],
+      selectedShotId: abuja.id,
+    }),
+  );
+  const betweenText = between.replaceAll("&quot;", '"');
+  expect(betweenText).toContain("Add a bridge");
+  expect(betweenText).toContain("Traffic fills the road. into The gate stays shut.");
+  expect(betweenText).not.toContain("Kano");
+  expect(between).not.toContain(">Delete<");
+
+  const bridge: ProductionShot = {
+    ...base,
+    id: "shot-bridge",
+    number: 2,
+    description: "Lagos to Abuja",
+    placeName: null,
+    coverage: "bridge",
+    durationMs: 9000,
+  };
+  const withBridge = renderToStaticMarkup(
+    createElement(VideoProduction, {
+      aspectRatio: "16:9",
+      resolution: "720p",
+      episodeId: "ep",
+      shots: [lagos, bridge, { ...abuja, number: 3 }],
+    }),
+  );
+  expect(withBridge).toContain(">Delete<");
+  expect(withBridge).not.toContain("Add a bridge");
 });
 
 test("the video route paints one surface and does not start a render", () => {
@@ -147,7 +248,10 @@ test("the video route paints one surface and does not start a render", () => {
   expect(page).toContain('stagePath="/shots"');
   expect(page).toContain("stageBlocks.storyboard");
   expect(page).toContain('from("shots")');
-  expect(page).toContain("assets(id, project_id, organization_id, kind, name, deleted_at)");
+  expect(page).toContain("assets(id, project_id, organization_id, kind, name, deleted_at, place_id)");
+  expect(page).toContain("buildTransitionPrompt");
+  expect(surface).toContain("AddBridgeButton");
+  expect(surface).toContain("DeleteBridgeButton");
   expect(page).not.toContain("isStageBlocked");
   expect(page).not.toContain("stageBlocks.video");
 

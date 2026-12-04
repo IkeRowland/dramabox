@@ -35,6 +35,7 @@ import {
   lockUnavailableName,
   unlockWarning,
 } from "../../lib/script/lock-script";
+import { formatLockDate } from "../../lib/script/revisions";
 import {
   rawUploadAccept,
   readRawUpload,
@@ -44,6 +45,9 @@ import {
 import { ChevronRightIcon, RefreshIcon, UploadIcon } from "../studio/icons";
 import { PrimaryButton } from "../ui/PrimaryButton";
 import { SecondaryButton } from "../ui/SecondaryButton";
+import { rewritePlanReady, type StoredBeat } from "../../lib/script/beats";
+import { dialogueLines, formatDialogueLine } from "../../lib/script/dialogue";
+import { BeatPlan } from "./BeatPlan";
 import { FactLedger } from "./FactLedger";
 
 type ScriptColumnBase = {
@@ -54,6 +58,9 @@ type ScriptColumnBase = {
   facts?: Fact[];
   contradiction?: FactContradiction | null;
   sourceTitles?: Record<string, string>;
+  targetSeconds?: number | null;
+  beatsAccepted?: boolean;
+  beats?: readonly StoredBeat[];
 };
 
 type ScriptColumnProps =
@@ -64,6 +71,7 @@ type ScriptColumnProps =
       rewritePhase: RewritePhase;
       recoverJobId?: string | null;
       scriptLocked?: boolean;
+      scriptLockedAt?: string | null;
     });
 
 type SaveRawResponse = {
@@ -85,7 +93,11 @@ export function ScriptColumn(props: ScriptColumnProps) {
       facts={props.facts ?? []}
       contradiction={props.contradiction ?? null}
       scriptLocked={props.mode === "rewrite" ? (props.scriptLocked ?? false) : false}
+      scriptLockedAt={props.mode === "rewrite" ? (props.scriptLockedAt ?? null) : null}
       sourceTitles={props.sourceTitles ?? {}}
+      targetSeconds={props.targetSeconds ?? null}
+      beatsAccepted={props.beatsAccepted ?? false}
+      beats={props.beats ?? []}
     >
       {props.children}
     </ScriptColumnEditor>
@@ -102,7 +114,11 @@ function ScriptColumnEditor({
   facts = [],
   contradiction = null,
   scriptLocked = false,
+  scriptLockedAt = null,
   sourceTitles = {},
+  targetSeconds = null,
+  beatsAccepted = false,
+  beats = [],
   children,
 }: {
   mode: ScriptColumnMode;
@@ -114,7 +130,11 @@ function ScriptColumnEditor({
   facts?: Fact[];
   contradiction?: FactContradiction | null;
   scriptLocked?: boolean;
+  scriptLockedAt?: string | null;
   sourceTitles?: Record<string, string>;
+  targetSeconds?: number | null;
+  beatsAccepted?: boolean;
+  beats?: readonly StoredBeat[];
   children?: ReactNode;
 }) {
   const titleId = useId();
@@ -128,6 +148,13 @@ function ScriptColumnEditor({
   const [rewriteLocal, setRewriteLocal] = useState<"idle" | "running">("idle");
   const [rewriteError, setRewriteError] = useState("");
   const [unlockArmed, setUnlockArmed] = useState(false);
+  const [planReady, setPlanReady] = useState(() =>
+    rewritePlanReady({
+      targetSeconds,
+      beatsAccepted,
+      beats,
+    }),
+  );
   const showRunning = mode === "rewrite" && (rewritePhase === "running" || rewriteLocal === "running");
   const showStart = mode === "rewrite" && rewritePhase === "start" && rewriteLocal !== "running";
   const showRecover = mode === "rewrite" && rewritePhase === "recover" && rewriteLocal !== "running";
@@ -148,11 +175,15 @@ function ScriptColumnEditor({
     typeof episodeId === "string" &&
     episodeId.length > 0 &&
     skipRewriteEnabled({ savedState, savedRawText: savedBaseline });
-  const rewriteAgainEnabled =
+  const phaseAllowsAgain =
     mode === "rewrite" &&
     rewritePhase === "finished" &&
     savedState === "Saved" &&
     rewriteLocal !== "running";
+  const rewriteAgainEnabled = phaseAllowsAgain && planReady;
+  const againReason = phaseAllowsAgain && !planReady
+    ? " is unavailable until the beats are accepted."
+    : scriptActionDisabledSuffix;
   const lockEnabled =
     mode === "rewrite" &&
     !scriptLocked &&
@@ -160,6 +191,10 @@ function ScriptColumnEditor({
     draft.trim() !== "" &&
     !inFlight;
   const showConfirmLock = mode === "rewrite" && !scriptLocked && isReversalRepeatMessage(statusLine);
+  const lockDate =
+    mode === "rewrite" && scriptLocked && typeof scriptLockedAt === "string"
+      ? formatLockDate(scriptLockedAt)
+      : null;
 
   const putScript = useCallback(
     async (body: { rawText: string } | { skipRewrite: true } | { script: string }) => {
@@ -264,7 +299,7 @@ function ScriptColumnEditor({
   }
 
   async function startRewrite() {
-    if (!episodeId || sending.current) return;
+    if (!episodeId || sending.current || !planReady) return;
     sending.current = true;
     setRewriteError("");
     setRewriteLocal("running");
@@ -284,7 +319,7 @@ function ScriptColumnEditor({
 
   async function rewriteAgain() {
     if (!episodeId || sending.current) return;
-    if (rewritePhase !== "finished" || draft !== savedBaseline || inFlight) return;
+    if (rewritePhase !== "finished" || draft !== savedBaseline || inFlight || !planReady) return;
     sending.current = true;
     setRewriteError("");
     setRewriteLocal("running");
@@ -381,6 +416,7 @@ function ScriptColumnEditor({
             action="rewrite-again"
             label={rewriteAgainLabel}
             enabled={rewriteAgainEnabled}
+            disabledReason={againReason}
             onClick={() => {
               void rewriteAgain();
             }}
@@ -409,6 +445,11 @@ function ScriptColumnEditor({
               }}
             />
           ) : null}
+          {lockDate ? (
+            <p className="text-sm text-text-muted" data-lock-date>
+              {lockDate}
+            </p>
+          ) : null}
           {mode === "rewrite" && scriptLocked ? (
             <ScriptActionButton
               action="unlock"
@@ -433,6 +474,14 @@ function ScriptColumnEditor({
           ) : null}
         </div>
       </div>
+      {episodeId ? (
+        <BeatPlan
+          episodeId={episodeId}
+          targetSeconds={targetSeconds}
+          beats={beats}
+          onPlanReady={setPlanReady}
+        />
+      ) : null}
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden rounded-card border border-border bg-soft p-6">
         {empty ? (
           <p role="status" className="shrink-0 text-sm text-text">
@@ -445,7 +494,12 @@ function ScriptColumnEditor({
           </p>
         ) : null}
         {showStart ? (
-          <PrimaryButton className="self-start" data-script-action="start-rewrite" onClick={() => void startRewrite()}>
+          <PrimaryButton
+            className="self-start"
+            data-script-action="start-rewrite"
+            disabled={!planReady}
+            onClick={() => void startRewrite()}
+          >
             {startRewriteLabel}
           </PrimaryButton>
         ) : null}
@@ -454,6 +508,7 @@ function ScriptColumnEditor({
             {recoverRewriteLabel}
           </SecondaryButton>
         ) : null}
+        {mode === "rewrite" ? <DialogueLineList text={draft} /> : null}
         <textarea
           aria-labelledby={titleId}
           value={draft}
@@ -477,6 +532,20 @@ function ScriptColumnEditor({
       ) : null}
       {children ? <div className="shrink-0">{children}</div> : null}
     </section>
+  );
+}
+
+function DialogueLineList({ text }: { text: string }) {
+  const lines = dialogueLines(text);
+  if (lines.length === 0) return null;
+  return (
+    <ul aria-label="Dialogue" className="shrink-0" data-dialogue-lines>
+      {lines.map((line, index) => (
+        <li key={`${line.name}:${line.text}:${index}`} className="text-sm text-text" data-delivery={line.delivery}>
+          {formatDialogueLine(line)}
+        </li>
+      ))}
+    </ul>
   );
 }
 

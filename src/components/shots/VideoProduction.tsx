@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { AddBridgeButton, DeleteBridgeButton } from "./BridgeControls";
 import { PrimaryButton } from "../ui/PrimaryButton";
 import { SecondaryButton } from "../ui/SecondaryButton";
 import { TextField } from "../ui/TextField";
@@ -14,6 +15,7 @@ import {
   boundReferencesLabel,
   emptyField,
   filterCountLabel,
+  earlierLockNotice,
   firstPictureLine,
   generateLabel,
   inspectorFooter,
@@ -180,26 +182,43 @@ export function VideoProduction({
                 <span className="text-xs text-text-muted">{emptyField}</span>
               </div>
             ) : (
-              ordered.map((shot) => {
+              ordered.map((shot, index) => {
                 const active = selected?.id === shot.id;
+                const next = ordered[index + 1];
+                const placesDiffer =
+                  typeof shot.placeName === "string" &&
+                  shot.placeName !== "" &&
+                  typeof next?.placeName === "string" &&
+                  next.placeName !== "" &&
+                  shot.placeName !== next.placeName;
                 return (
-                  <a
-                    key={shot.id}
-                    href={`/episodes/${episodeId}/shots?shot=${shot.id}`}
-                    data-shot-row={shot.id}
-                    data-selected={active ? "true" : "false"}
-                    className={`flex h-16 items-center gap-2 border-t border-border px-3 ${active ? "outline outline-2 outline-accent" : ""}`}
-                  >
-                    <span className="flex h-10 w-[71px] shrink-0 items-center justify-center rounded-small bg-raised-2 font-mono text-xs text-text-faint">
-                      {String(shot.number).padStart(2, "0")}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm text-text">{shotNumberLabel(shot.number)}</span>
-                      <span className="block truncate text-xs text-text-faint">{firstPictureLine(shot.description)}</span>
-                    </span>
-                    <span className="font-mono text-xs text-text-muted">{shotDurationLabel(shot.durationMs)}</span>
-                    <span className="text-xs text-text-muted">Draft</span>
-                  </a>
+                  <div key={shot.id}>
+                    <div className="flex items-center gap-2 border-t border-border pr-3">
+                      <a
+                        href={`/episodes/${episodeId}/shots?shot=${shot.id}`}
+                        data-shot-row={shot.id}
+                        data-selected={active ? "true" : "false"}
+                        className={`flex min-h-16 min-w-0 flex-1 items-center gap-2 px-3 ${active ? "outline outline-2 outline-accent" : ""}`}
+                      >
+                        <span className="flex h-10 w-[71px] shrink-0 items-center justify-center rounded-small bg-raised-2 font-mono text-xs text-text-faint">
+                          {String(shot.number).padStart(2, "0")}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm text-text">{shotNumberLabel(shot.number)}</span>
+                          <span className="block truncate text-xs text-text-faint">{firstPictureLine(shot.description)}</span>
+                          {shot.earlierLock ? (
+                            <span className="block truncate text-xs text-text-faint">{earlierLockNotice}</span>
+                          ) : null}
+                        </span>
+                        <span className="font-mono text-xs text-text-muted">{shotDurationLabel(shot.durationMs)}</span>
+                        <span className="text-xs text-text-muted">Draft</span>
+                      </a>
+                      {shot.coverage === "bridge" ? (
+                        <DeleteBridgeButton episodeId={episodeId} shotId={shot.id} />
+                      ) : null}
+                    </div>
+                    {placesDiffer ? <AddBridgeButton episodeId={episodeId} afterShotId={shot.id} /> : null}
+                  </div>
                 );
               })
             )}

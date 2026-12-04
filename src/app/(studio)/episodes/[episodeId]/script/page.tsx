@@ -7,7 +7,7 @@ import { rewritePhaseFor } from "../../../../../lib/jobs/quote";
 import { isStageBlocked } from "../../../../../lib/studio/frame";
 import { SuspendedAccount } from "../../../../../components/studio/SuspendedAccount";
 import { EpisodeNotFound } from "../episode-not-found";
-import { loadEpisode, loadEpisodeFacts, loadFactSourceTitles, loadRewriteJobs } from "../load-episode";
+import { loadEpisode, loadEpisodeBeats, loadEpisodeFacts, loadFactSourceTitles, loadRewriteJobs } from "../load-episode";
 
 export default function ScriptPage({
   params,
@@ -38,6 +38,7 @@ async function ScriptStage({
     status: episode.status,
   });
   const facts = await loadEpisodeFacts(episode.id, episode.organizationId);
+  const beats = await loadEpisodeBeats(episode.id, episode.organizationId);
   const sourceTitles = await loadFactSourceTitles(episode.id, facts, episode.organizationId);
   const rewriteJobs = await loadRewriteJobs(episode.id, episode.organizationId);
   const rewritePhase = rewriteJobs
@@ -61,6 +62,10 @@ async function ScriptStage({
         contradiction={null}
         sourceTitles={sourceTitles}
         scriptLocked={episode.scriptLockedAt !== null}
+        scriptLockedAt={episode.scriptLockedAt}
+        targetSeconds={episode.targetSeconds}
+        beatsAccepted={episode.beatsAcceptedAt !== null}
+        beats={beats}
       >
         {blocked ? (
           <BlockedRow

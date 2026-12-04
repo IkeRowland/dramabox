@@ -51,6 +51,11 @@ const rpcErrors = {
     code: "validation",
     message: "Raw content has no text yet.",
   },
+  beats_not_accepted: {
+    status: 409,
+    code: "validation",
+    message: "Accept the beats before Rewrite.",
+  },
   rewrite_running: {
     status: 409,
     code: "validation",

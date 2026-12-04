@@ -87,6 +87,11 @@ test("still-prompt errors use the task sentences", () => {
     code: "forbidden",
     message: "That episode could not be found.",
   });
+  expect(mapStillPromptRpcError("Decide the open facts first. hair")).toEqual({
+    status: 409,
+    code: "validation",
+    message: "Decide the open facts first. hair",
+  });
 });
 
 test("an empty billed still prompt stays recoverable and a passage succeeds", () => {

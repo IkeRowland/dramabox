@@ -127,6 +127,8 @@ test.skipIf(missing.length > 0)(
     const other = await signIn(env.STORY_ORG_OTHER_EMAIL, env.STORY_ORG_OTHER_PASSWORD);
     const member = await signIn(env.STORY_ORG_MEMBER_EMAIL, env.STORY_ORG_MEMBER_PASSWORD);
     const addedIds: string[] = [];
+    let styleId = "";
+    let styleName = "";
 
     try {
       const ownerOrgId = await ensureOrganization(owner, "Owner organization");
@@ -155,11 +157,19 @@ test.skipIf(missing.length > 0)(
       const quiet = quietToken(existingWords, suffix);
       const rawParagraph = "Once upon a time.";
 
+      styleName = `Ink wash ${suffix}`;
+      const addedStyle = await owner.rpc("add_visual_style", {
+        name: styleName,
+        prompt_fragment: `flat ink wash, no text, ${suffix}`,
+      });
+      expect(addedStyle.error).toBeNull();
+      expect(typeof addedStyle.data).toBe("string");
+      styleId = addedStyle.data as string;
+
       const created = await member.rpc("create_project", {
         name: `Story 2.4 ${suffix}`,
         aspect_ratio: "16:9",
-        visual_style_name: `Ink wash ${suffix}`,
-        prompt_fragment: `flat ink wash, no text, ${suffix}`,
+        visual_style_id: styleId,
       });
       expect(created.error).toBeNull();
       expect(typeof created.data).toBe("string");
@@ -314,10 +324,30 @@ test.skipIf(missing.length > 0)(
       expect(openJobs.error).toBeNull();
       expect(openJobs.data ?? []).toEqual([]);
     } finally {
-      for (const id of addedIds) {
-        const removed = await owner.rpc("remove_banned_word", { word_id: id });
-        if (removed.error) {
-          throw new Error(removed.error.message);
+      try {
+        for (const id of addedIds) {
+          const removed = await owner.rpc("remove_banned_word", { word_id: id });
+          if (removed.error) {
+            throw new Error(removed.error.message);
+          }
+        }
+      } finally {
+        if (styleId !== "") {
+          const retired = await owner.rpc("retire_visual_style", { style_id: styleId });
+          if (retired.error) {
+            throw new Error(retired.error.message);
+          }
+          const activeStyles = await owner
+            .from("visual_styles")
+            .select("id")
+            .eq("name", styleName)
+            .is("retired_at", null);
+          if (activeStyles.error) {
+            throw new Error(activeStyles.error.message);
+          }
+          if ((activeStyles.data ?? []).length > 0) {
+            throw new Error(`active style left behind: ${styleName}`);
+          }
         }
       }
     }

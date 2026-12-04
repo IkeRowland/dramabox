@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import type { Fact, FactKind } from "../../lib/domain/fact";
 import { factContradictionMessage, type FactContradiction } from "../../lib/facts/contradiction";
+import { sceneNumberPattern, sceneNumberRank, spanLabel } from "../../lib/facts/span";
 import { rawAutosaveDelayMs } from "../../lib/script/column";
 import { SecondaryButton } from "../ui/SecondaryButton";
 import { TextField } from "../ui/TextField";
@@ -16,6 +17,8 @@ type DraftFact = {
   statement: string;
   stillTrue: boolean;
   sourceEpisodeId?: string;
+  fromScene: string;
+  untilScene: string;
 };
 
 const kindOptions: { value: FactKind; label: string }[] = [
@@ -38,6 +41,8 @@ function draftFromFact(fact: Fact, key: string): DraftFact {
     statement: fact.statement,
     stillTrue: fact.stillTrue,
     sourceEpisodeId: fact.sourceEpisodeId,
+    fromScene: fact.fromScene,
+    untilScene: fact.untilScene ?? "",
   };
 }
 
@@ -100,6 +105,8 @@ export function FactLedger({
     const existing = timers.current.get(row.key);
     if (existing !== undefined) window.clearTimeout(existing);
     if (row.subject.trim() === "" || row.statement.trim() === "") return;
+    if (!sceneNumberPattern.test(row.fromScene.trim())) return;
+    if (row.untilScene.trim() !== "" && !sceneNumberPattern.test(row.untilScene.trim())) return;
     if (!row.id && creating.current !== null) return;
     const delay = immediate ? 0 : rawAutosaveDelayMs;
     const timer = window.setTimeout(() => {
@@ -121,14 +128,19 @@ export function FactLedger({
     const row = rowsRef.current.find((item) => item.key === key);
     if (!row) return;
     if (row.subject.trim() === "" || row.statement.trim() === "") return;
+    if (!sceneNumberPattern.test(row.fromScene.trim())) return;
+    if (row.untilScene.trim() !== "" && !sceneNumberPattern.test(row.untilScene.trim())) return;
     if (!row.id && creating.current !== null) return;
     if (!row.id) creating.current = key;
+    const untilScene = row.untilScene.trim();
     const sent = {
       id: row.id,
       kind: row.kind,
       subject: row.subject,
       statement: row.statement,
-      stillTrue: row.stillTrue,
+      stillTrue: untilScene === "",
+      fromScene: row.fromScene.trim(),
+      untilScene,
     };
     try {
       const result = await api<{ fact: Fact }>(`/api/episodes/${episodeId}/facts`, {
@@ -139,6 +151,8 @@ export function FactLedger({
           subject: sent.subject,
           statement: sent.statement,
           stillTrue: sent.stillTrue,
+          fromScene: sent.fromScene,
+          untilScene: sent.untilScene === "" ? null : sent.untilScene,
         }),
       });
       const saved = draftFromFact(result.fact, key);
@@ -148,12 +162,35 @@ export function FactLedger({
         (current.kind !== sent.kind ||
           current.subject !== sent.subject ||
           current.statement !== sent.statement ||
-          current.stillTrue !== sent.stillTrue);
+          current.stillTrue !== sent.stillTrue ||
+          current.fromScene.trim() !== sent.fromScene ||
+          current.untilScene.trim() !== sent.untilScene);
       const merged =
         dirty && current
           ? { ...current, id: saved.id, sourceEpisodeId: saved.sourceEpisodeId }
           : saved;
-      replaceRow(key, merged);
+      if (!sent.id) {
+        const next = rowsRef.current.map((item) => {
+          if (item.key === key) return merged;
+          if (
+            item.id &&
+            item.kind === saved.kind &&
+            item.subject.trim() === saved.subject &&
+            item.untilScene.trim() === ""
+          ) {
+            const openRank = sceneNumberRank(item.fromScene.trim());
+            const nextRank = sceneNumberRank(saved.fromScene);
+            if (openRank !== null && nextRank !== null && openRank <= nextRank) {
+              return { ...item, untilScene: saved.fromScene, stillTrue: false };
+            }
+          }
+          return item;
+        });
+        rowsRef.current = next;
+        setRows(next);
+      } else {
+        replaceRow(key, merged);
+      }
       setMessage("");
       if (dirty) void persist(key);
     } catch (error) {
@@ -170,6 +207,8 @@ export function FactLedger({
       subject: "",
       statement: "",
       stillTrue: true,
+      fromScene: "S01",
+      untilScene: "",
     };
     const next = [...rowsRef.current, row];
     rowsRef.current = next;
@@ -197,7 +236,10 @@ export function FactLedger({
         const subjectId = `${fieldId}-${row.key}-subject`;
         const statementId = `${fieldId}-${row.key}-statement`;
         const stillId = `${fieldId}-${row.key}-still`;
+        const fromId = `${fieldId}-${row.key}-from`;
+        const untilId = `${fieldId}-${row.key}-until`;
         const fromLine = inheritedSourceLine(row, episodeId, sourceTitles);
+        const span = spanLabel(row.fromScene, row.untilScene);
         return (
           <div key={row.key} className="flex flex-col gap-3">
             <label htmlFor={typeId} className="flex w-full flex-col gap-2 text-sm font-medium text-text">
@@ -231,15 +273,45 @@ export function FactLedger({
               value={row.statement}
               onChange={(event) => updateRow(row.key, { statement: event.target.value }, false)}
             />
+            <p className="text-sm text-text">{span}</p>
+            <TextField
+              id={fromId}
+              label="From scene"
+              value={row.fromScene}
+              onChange={(event) => updateRow(row.key, { fromScene: event.target.value }, false)}
+            />
+            <TextField
+              id={untilId}
+              label="Until scene"
+              value={row.untilScene}
+              onChange={(event) => {
+                const untilScene = event.target.value;
+                updateRow(
+                  row.key,
+                  { untilScene, stillTrue: untilScene.trim() === "" },
+                  false,
+                );
+              }}
+            />
             {fromLine ? <p className="text-sm text-text">{fromLine}</p> : null}
             <label htmlFor={stillId} className="flex items-center gap-2 text-sm font-medium text-text">
               <input
                 id={stillId}
                 type="checkbox"
-                checked={row.stillTrue}
-                onChange={(event) => updateRow(row.key, { stillTrue: event.target.checked }, true)}
+                checked={row.untilScene.trim() === ""}
+                onChange={(event) => {
+                  const stillTrue = event.target.checked;
+                  updateRow(
+                    row.key,
+                    {
+                      stillTrue,
+                      untilScene: stillTrue ? "" : row.untilScene.trim() === "" ? row.fromScene : row.untilScene,
+                    },
+                    true,
+                  );
+                }}
               />
-              {row.stillTrue ? "Still true" : "No longer true"}
+              {row.untilScene.trim() === "" ? "Still true" : "No longer true"}
             </label>
           </div>
         );

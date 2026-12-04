@@ -102,7 +102,20 @@ export type ProductionShot = {
   videoPrompt: string | null;
   spokenLines: readonly string[];
   references: readonly ProductionReference[];
+  placeName?: string | null;
+  coverage?: string;
+  earlierLock?: boolean;
 };
+
+export const earlierLockNotice = "Built from an earlier lock.";
+
+export function builtFromEarlierLock(
+  jobRevisionId: string | null | undefined,
+  currentRevisionId: string | null,
+): boolean {
+  if (jobRevisionId === undefined) return false;
+  return jobRevisionId !== currentRevisionId;
+}
 
 export function filterCountLabel(label: string, count: number): string {
   return `${label} ${count}`;

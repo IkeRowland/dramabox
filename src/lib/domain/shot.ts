@@ -1,3 +1,5 @@
+export type ShotCoverage = "dialogue" | "broll" | "bridge" | "transition";
+
 export type ShotStatus =
   | "draft"
   | "blocked"
@@ -24,6 +26,9 @@ export type Shot = {
   directionOverride: boolean;
   promptOverride: string | null;
   sceneAssetId: string | null;
+  coverage: ShotCoverage;
+  fromShotId: string | null;
+  toShotId: string | null;
 };
 
 export type ShotPerformer = {
@@ -40,12 +45,15 @@ export type ShotProp = {
   organizationId: string;
 };
 
+export type LineDelivery = "on_camera" | "vo" | "os" | "phone";
+
 export type SpokenLine = {
   id: string;
   shotId: string;
   organizationId: string;
   speakerAssetId: string;
   text: string;
+  delivery: LineDelivery;
   pace: string;
   emotion: string;
   faceBox: unknown;

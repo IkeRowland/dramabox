@@ -21,6 +21,9 @@ const style: StylePreset = {
   id: "style-1",
   name: "Ink wash",
   promptFragment: "flat ink wash, no text",
+  lookLine: "A flat ink wash.",
+  description: "The wash stays flat. The paper stays warm. The line stays dry.",
+  pictures: [],
 };
 
 function project(overrides: Partial<LauncherProject> = {}): LauncherProject {
@@ -139,9 +142,9 @@ test("active presets omit retired styles and keep position order", () => {
       { id: "b", name: "Beta", prompt_fragment: "beta look", position: 2, retired_at: null },
       { id: "a", name: "Alpha", prompt_fragment: "alpha look", position: 1, retired_at: null },
       { id: "old", name: "Old", prompt_fragment: "old look", position: 0, retired_at: "2026-01-01" },
-      { id: "blank", name: "Blank", prompt_fragment: "  ", position: 3, retired_at: null },
+      { id: "blank", name: "Blank", prompt_fragment: "  ", look_line: "", description: "", position: 3, retired_at: null },
     ]).map((item) => item.id),
-  ).toEqual(["a", "b"]);
+  ).toEqual(["a", "b", "blank"]);
 });
 
 test("create body is the insert payload and omits genre, logline, and aspect_ratio", () => {
@@ -156,16 +159,12 @@ test("create body is the insert payload and omits genre, logline, and aspect_rat
   });
   expect(body).toEqual({
     name: "Night train",
-    visualStyleName: "Ink wash",
-    promptFragment: "flat ink wash, no text",
+    visualStyleId: "style-1",
     aspectRatio: "16:9",
   });
-  expect(Object.keys(body).sort()).toEqual([
-    "aspectRatio",
-    "name",
-    "promptFragment",
-    "visualStyleName",
-  ]);
+  expect(Object.keys(body).sort()).toEqual(["aspectRatio", "name", "visualStyleId"]);
+  expect(body).not.toHaveProperty("visualStyleName");
+  expect(body).not.toHaveProperty("promptFragment");
   expect(body).not.toHaveProperty("genre");
   expect(body).not.toHaveProperty("logline");
   expect(body).not.toHaveProperty("aspect_ratio");
@@ -208,6 +207,12 @@ test("the launcher canvas and dialog stay on the studio contract", () => {
   expect(card).toContain('href={`/projects/${project.id}`}');
   expect(dialog).toContain("w-[440px]");
   expect(dialog).toContain("buildCreateProjectBody");
+  expect(dialog).toContain("selected.promptFragment");
+  expect(dialog).toContain("Description not ready.");
+  expect(dialog).toContain("Pictures not ready.");
+  expect(dialog).toContain("Prompt ");
+  expect(dialog).not.toContain("storage_path");
+  expect(dialog).not.toContain("visualStyleName");
   expect(dialog).not.toContain("genre");
   expect(dialog).not.toContain("logline");
   expect(dialog).not.toContain("aspect_ratio");

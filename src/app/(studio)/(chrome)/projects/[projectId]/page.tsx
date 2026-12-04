@@ -12,7 +12,7 @@ import {
 import { ApiError, callerIsSuspended, requireMember } from "../../../../../lib/auth/require-member";
 import type { Episode, Season } from "../../../../../lib/domain/episode";
 import type { AspectRatio } from "../../../../../lib/domain/project";
-import { mergeExists } from "../../../../../lib/projects/episode-card";
+import { durationFromTargetSeconds, mergeExists, readTargetSeconds } from "../../../../../lib/projects/episode-card";
 import { createClient } from "../../../../../lib/supabase/server";
 
 function relatedName(
@@ -83,6 +83,7 @@ type EpisodeRow = {
   resolution: string;
   script: string | null;
   status: string;
+  target_seconds: unknown;
   jobs: JobRow[] | JobRow | null;
 };
 
@@ -92,6 +93,7 @@ type SeasonRow = {
   organization_id: string;
   position: number;
   boundary: string;
+  world_rules: string;
   episodes: EpisodeRow[] | EpisodeRow | null;
 };
 
@@ -191,7 +193,7 @@ async function ProjectDetails({
     supabase
       .from("seasons")
       .select(
-        "id, project_id, organization_id, position, boundary, episodes(id, season_id, organization_id, position, title, resolution, script, status, jobs(stage, status))",
+        "id, project_id, organization_id, position, boundary, world_rules, episodes(id, season_id, organization_id, position, title, resolution, script, status, target_seconds, jobs(stage, status))",
       )
       .eq("project_id", projectId)
       .order("position", { ascending: true }),
@@ -264,7 +266,7 @@ async function ProjectDetails({
         status: episodeRow.status,
         script: typeof episodeRow.script === "string" ? episodeRow.script : "",
         merged: mergeExists(jobRows(episodeRow.jobs)),
-        duration: null,
+        duration: durationFromTargetSeconds(readTargetSeconds(episodeRow.target_seconds)),
       });
     }
     episodes.sort((left, right) => left.position - right.position);
@@ -275,6 +277,7 @@ async function ProjectDetails({
       organizationId: seasonRow.organization_id,
       position: seasonRow.position,
       boundary: seasonRow.boundary,
+      worldRules: typeof seasonRow.world_rules === "string" ? seasonRow.world_rules : "",
       episodes,
     });
   }

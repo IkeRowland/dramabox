@@ -200,12 +200,22 @@ test.skipIf(missing.length > 0)(
     }
 
     const suffix = crypto.randomUUID();
-    const created = await member.rpc("create_project", {
-      name: `Story 2.3 ${suffix}`,
-      aspect_ratio: "16:9",
-      visual_style_name: `Ink wash ${suffix}`,
-      prompt_fragment: `flat ink wash, no text, ${suffix}`,
-    });
+    const styleName = `Ink wash ${suffix}`;
+    let styleId = "";
+    try {
+      const addedStyle = await owner.rpc("add_visual_style", {
+        name: styleName,
+        prompt_fragment: `flat ink wash, no text, ${suffix}`,
+      });
+      expect(addedStyle.error).toBeNull();
+      expect(typeof addedStyle.data).toBe("string");
+      styleId = addedStyle.data as string;
+
+      const created = await member.rpc("create_project", {
+        name: `Story 2.3 ${suffix}`,
+        aspect_ratio: "16:9",
+        visual_style_id: styleId,
+      });
     expect(created.error).toBeNull();
     expect(typeof created.data).toBe("string");
     const projectId = created.data as string;
@@ -348,7 +358,7 @@ test.skipIf(missing.length > 0)(
 
     const quoted = await member.rpc("enqueue_rewrite", { episode_id: first.id });
     expect(quoted.data).toBeNull();
-    expect(quoted.error?.message ?? "").toContain("below_cost");
+    expect(quoted.error?.message ?? "").toContain("beats_not_accepted");
 
     const afterQuote = await rewriteJobs(member, first.id);
     expect(afterQuote).toHaveLength(1);
@@ -398,6 +408,25 @@ test.skipIf(missing.length > 0)(
     const unchangedJobs = await rewriteJobs(member, first.id);
     expect(unchangedJobs).toHaveLength(1);
     expect(unchangedJobs[0]?.status).toBe("succeeded");
+    } finally {
+      if (styleId !== "") {
+        const retired = await owner.rpc("retire_visual_style", { style_id: styleId });
+        if (retired.error) {
+          throw new Error(retired.error.message);
+        }
+        const activeStyles = await owner
+          .from("visual_styles")
+          .select("id")
+          .eq("name", styleName)
+          .is("retired_at", null);
+        if (activeStyles.error) {
+          throw new Error(activeStyles.error.message);
+        }
+        if ((activeStyles.data ?? []).length > 0) {
+          throw new Error(`active style left behind: ${styleName}`);
+        }
+      }
+    }
   },
   90_000,
 );

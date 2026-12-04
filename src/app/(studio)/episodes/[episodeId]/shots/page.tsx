@@ -5,10 +5,11 @@ import { BlockedRow } from "../../../../../components/studio/BlockedRow";
 import { StudioShell } from "../../../../../components/studio/StudioShell";
 import { stageBlocks } from "../../../../../components/studio/stage-blocks";
 import { SuspendedAccount } from "../../../../../components/studio/SuspendedAccount";
-import type { Shot, ShotPerformer, ShotProp, ShotStatus, SpokenLine } from "../../../../../lib/domain/shot";
-import { buildShotPrompt } from "../../../../../lib/prompts/build";
+import type { LineDelivery, Shot, ShotCoverage, ShotPerformer, ShotProp, ShotStatus, SpokenLine } from "../../../../../lib/domain/shot";
+import { buildShotPrompt, buildTransitionPrompt } from "../../../../../lib/prompts/build";
 import {
   aspectRatioLabel,
+  builtFromEarlierLock,
   rebuildStoryboardEnabled,
   spokenLineText,
   storyboardNotReadyReason,
@@ -17,6 +18,18 @@ import {
 import { createClient } from "../../../../../lib/supabase/server";
 import { EpisodeNotFound } from "../episode-not-found";
 import { loadEpisode } from "../load-episode";
+
+const shotCoverages: readonly ShotCoverage[] = ["dialogue", "broll", "bridge", "transition"];
+
+function isCoverage(value: unknown): value is ShotCoverage {
+  return typeof value === "string" && shotCoverages.includes(value as ShotCoverage);
+}
+
+const spokenDeliveries: readonly LineDelivery[] = ["on_camera", "vo", "os", "phone"];
+
+function isDelivery(value: unknown): value is LineDelivery {
+  return typeof value === "string" && spokenDeliveries.includes(value as LineDelivery);
+}
 
 const shotStatuses: readonly ShotStatus[] = [
   "draft",
@@ -62,6 +75,7 @@ type NamedAsset = {
   id: string;
   kind: "character" | "scene" | "prop";
   name: string;
+  placeId: string | null;
 };
 
 function isKind(value: unknown): value is NamedAsset["kind"] {
@@ -84,7 +98,12 @@ function mapAssets(rows: unknown, organizationId: string, projectId: string): Na
     if (asset.organization_id !== organizationId || asset.project_id !== projectId) continue;
     if (asset.deleted_at != null) continue;
     if (!isKind(asset.kind) || typeof asset.id !== "string" || typeof asset.name !== "string") continue;
-    assets.push({ id: asset.id, kind: asset.kind, name: asset.name });
+    assets.push({
+      id: asset.id,
+      kind: asset.kind,
+      name: asset.name,
+      placeId: typeof asset.place_id === "string" ? asset.place_id : null,
+    });
   }
   return assets;
 }
@@ -114,7 +133,8 @@ function mapShots(rows: unknown, organizationId: string): Shot[] {
       cameraAngle === null ||
       cameraMovement === null ||
       !isShotStatus(record.status) ||
-      typeof record.direction_override !== "boolean"
+      typeof record.direction_override !== "boolean" ||
+      !isCoverage(record.coverage)
     ) {
       continue;
     }
@@ -136,6 +156,9 @@ function mapShots(rows: unknown, organizationId: string): Shot[] {
       directionOverride: record.direction_override,
       promptOverride: textOrNull(record.prompt_override),
       sceneAssetId: textOrNull(record.scene_asset_id),
+      coverage: record.coverage,
+      fromShotId: textOrNull(record.from_shot_id),
+      toShotId: textOrNull(record.to_shot_id),
     });
   }
   shots.sort((left, right) => left.number - right.number);
@@ -196,6 +219,7 @@ function mapLines(rows: unknown, organizationId: string): SpokenLine[] {
       record.organization_id !== organizationId ||
       typeof record.speaker_asset_id !== "string" ||
       typeof record.text !== "string" ||
+      !isDelivery(record.delivery) ||
       typeof record.pace !== "string" ||
       typeof record.emotion !== "string" ||
       typeof record.lipsync_accepted !== "boolean"
@@ -208,6 +232,7 @@ function mapLines(rows: unknown, organizationId: string): SpokenLine[] {
       organizationId,
       speakerAssetId: record.speaker_asset_id,
       text: record.text,
+      delivery: record.delivery,
       pace: record.pace,
       emotion: record.emotion,
       faceBox: record.face_box ?? null,
@@ -216,6 +241,17 @@ function mapLines(rows: unknown, organizationId: string): SpokenLine[] {
     });
   }
   return lines;
+}
+
+function succeededStoryboardRevision(rows: unknown): string | null | undefined {
+  if (!Array.isArray(rows)) return undefined;
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const record = row as { status?: unknown; script_revision_id?: unknown };
+    if (record.status !== "succeeded") continue;
+    return typeof record.script_revision_id === "string" ? record.script_revision_id : null;
+  }
+  return undefined;
 }
 
 function jobStatuses(rows: unknown): string[] {
@@ -235,8 +271,11 @@ function productionShots(
   props: readonly ShotProp[],
   lines: readonly SpokenLine[],
   assets: readonly NamedAsset[],
+  placeNames: ReadonlyMap<string, string>,
+  earlierLock: boolean,
 ): ProductionShot[] {
   const byId = new Map(assets.map((asset) => [asset.id, asset]));
+  const byShotId = new Map(shots.map((shot) => [shot.id, shot]));
   return shots.map((shot) => {
     const characters = performers
       .filter((row) => row.shotId === shot.id)
@@ -250,16 +289,22 @@ function productionShots(
       .sort((left, right) => byCodeUnit(left.name, right.name));
     const scene = shot.sceneAssetId ? byId.get(shot.sceneAssetId) : undefined;
     const sceneAsset = scene && scene.kind === "scene" ? scene : undefined;
+    const fromShot = shot.fromShotId ? byShotId.get(shot.fromShotId) : undefined;
+    const toShot = shot.toShotId ? byShotId.get(shot.toShotId) : undefined;
     const derived =
-      sceneAsset === undefined
-        ? ""
-        : buildShotPrompt(
-            shot.description,
-            shot.durationMs,
-            characters.map((asset) => asset.name),
-            sceneAsset.name,
-            boundProps.map((asset) => asset.name),
-          );
+      shot.coverage === "transition"
+        ? fromShot && toShot
+          ? buildTransitionPrompt(fromShot.description, toShot.description)
+          : ""
+        : sceneAsset === undefined
+          ? ""
+          : buildShotPrompt(
+              shot.description,
+              shot.durationMs,
+              characters.map((asset) => asset.name),
+              sceneAsset.name,
+              boundProps.map((asset) => asset.name),
+            );
     const references = [
       ...characters.map((asset) => ({ id: asset.id, name: asset.name })),
       ...(sceneAsset ? [{ id: sceneAsset.id, name: sceneAsset.name }] : []),
@@ -283,6 +328,9 @@ function productionShots(
         })
         .filter((line): line is string => line !== null),
       references,
+      placeName: sceneAsset?.placeId ? (placeNames.get(sceneAsset.placeId) ?? null) : null,
+      coverage: shot.coverage,
+      earlierLock,
     };
   });
 }
@@ -331,17 +379,18 @@ async function ShotsStage({
   let props: ShotProp[] = [];
   let lines: SpokenLine[] = [];
   let statuses: string[] = [];
+  let storyboardRevision: string | null | undefined = undefined;
   if (locked) {
     const linked = await supabase
       .from("episode_assets")
-      .select("asset_id, assets(id, project_id, organization_id, kind, name, deleted_at)")
+      .select("asset_id, assets(id, project_id, organization_id, kind, name, deleted_at, place_id)")
       .eq("episode_id", episode.id)
       .eq("organization_id", episode.organizationId);
     if (!linked.error) assets = mapAssets(linked.data, episode.organizationId, loaded.season.projectId);
     const shotRows = await supabase
       .from("shots")
       .select(
-        "id, episode_id, organization_id, number, description, atmosphere, shot_type, camera_angle, camera_movement, sound_cue, duration_ms, camera_side, status, block_reason, direction_override, prompt_override, scene_asset_id",
+        "id, episode_id, organization_id, number, description, atmosphere, shot_type, camera_angle, camera_movement, sound_cue, duration_ms, camera_side, status, block_reason, direction_override, prompt_override, scene_asset_id, coverage, from_shot_id, to_shot_id",
       )
       .eq("episode_id", episode.id)
       .eq("organization_id", episode.organizationId);
@@ -362,23 +411,44 @@ async function ShotsStage({
       if (!propRows.error) props = mapProps(propRows.data, episode.organizationId);
       const lineRows = await supabase
         .from("spoken_lines")
-        .select("id, shot_id, organization_id, speaker_asset_id, text, pace, emotion, face_box, stem_path, lipsync_accepted")
+        .select(
+          "id, shot_id, organization_id, speaker_asset_id, text, delivery, pace, emotion, face_box, stem_path, lipsync_accepted",
+        )
         .eq("organization_id", episode.organizationId)
         .in("shot_id", shotIds);
       if (!lineRows.error) lines = mapLines(lineRows.data, episode.organizationId);
     }
     const jobs = await supabase
       .from("jobs")
-      .select("status")
+      .select("status, script_revision_id, created_at")
       .eq("episode_id", episode.id)
       .eq("organization_id", episode.organizationId)
-      .eq("stage", "storyboard");
-    if (!jobs.error) statuses = jobStatuses(jobs.data);
+      .eq("stage", "storyboard")
+      .order("created_at", { ascending: false });
+    if (!jobs.error) {
+      statuses = jobStatuses(jobs.data);
+      storyboardRevision = succeededStoryboardRevision(jobs.data);
+    }
   }
   const hasCharacter = assets.some((asset) => asset.kind === "character");
   const hasScene = assets.some((asset) => asset.kind === "scene");
   const ready = locked && hasCharacter && hasScene;
-  const view = productionShots(shots, performers, props, lines, assets);
+  const placeNames = new Map<string, string>();
+  if (locked) {
+    const placeRows = await supabase
+      .from("places")
+      .select("id, name")
+      .eq("project_id", loaded.season.projectId)
+      .eq("organization_id", episode.organizationId);
+    if (!placeRows.error && Array.isArray(placeRows.data)) {
+      for (const row of placeRows.data) {
+        const place = row as { id?: unknown; name?: unknown };
+        if (typeof place.id === "string" && typeof place.name === "string") placeNames.set(place.id, place.name);
+      }
+    }
+  }
+  const earlierLock = builtFromEarlierLock(storyboardRevision, episode.scriptRevisionId);
+  const view = productionShots(shots, performers, props, lines, assets, placeNames, earlierLock);
   const requested = queryValue(query.shot);
   const selected = view.find((shot) => shot.id === requested) ?? view[0] ?? null;
   const rebuild = ready ? (

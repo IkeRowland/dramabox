@@ -59,6 +59,11 @@ const rpcErrors = {
     code: "validation",
     message: "The script is locked.",
   },
+  scene_number_used: {
+    status: 409,
+    code: "validation",
+    message: "That scene number is already used.",
+  },
   raw_empty: {
     status: 409,
     code: "validation",

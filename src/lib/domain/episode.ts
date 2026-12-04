@@ -4,6 +4,7 @@ export interface Season {
   organizationId: string;
   position: number;
   boundary: string;
+  worldRules: string;
 }
 
 export interface Episode {
@@ -16,5 +17,8 @@ export interface Episode {
   rawText: string;
   script: string;
   scriptLockedAt: string | null;
+  scriptRevisionId: string | null;
+  targetSeconds: number | null;
+  beatsAcceptedAt: string | null;
   status: "draft" | "locked" | "done";
 }

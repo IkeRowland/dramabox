@@ -11,25 +11,26 @@ const fieldClass =
 export function EditVisualStyleForm({
   styleId,
   name,
+  lookLine,
+  description,
   promptFragment,
 }: {
   styleId: string;
   name: string;
+  lookLine: string;
+  description: string;
   promptFragment: string;
 }) {
   const [state, action, pending] = useActionState(updateVisualStyle, initialState);
 
   return (
     <form
-      key={`${styleId}:${name}:${promptFragment}`}
+      key={`${styleId}:${name}:${lookLine}:${description}:${promptFragment}`}
       action={action}
       className="flex max-w-md flex-col gap-3"
     >
       <input type="hidden" name="styleId" value={styleId} />
-      <label
-        htmlFor={`style-name-${styleId}`}
-        className="flex flex-col gap-1 text-sm font-medium"
-      >
+      <label htmlFor={`style-name-${styleId}`} className="flex flex-col gap-1 text-sm font-medium">
         Visual style name
         <input
           id={`style-name-${styleId}`}
@@ -39,15 +40,32 @@ export function EditVisualStyleForm({
           className={fieldClass}
         />
       </label>
-      <label
-        htmlFor={`style-fragment-${styleId}`}
-        className="flex flex-col gap-1 text-sm font-medium"
-      >
-        Prompt fragment
+      <label htmlFor={`style-look-${styleId}`} className="flex flex-col gap-1 text-sm font-medium">
+        Look line
         <input
+          id={`style-look-${styleId}`}
+          name="lookLine"
+          type="text"
+          defaultValue={lookLine}
+          className={fieldClass}
+        />
+      </label>
+      <label htmlFor={`style-description-${styleId}`} className="flex flex-col gap-1 text-sm font-medium">
+        Description
+        <textarea
+          id={`style-description-${styleId}`}
+          name="description"
+          rows={4}
+          defaultValue={description}
+          className={fieldClass}
+        />
+      </label>
+      <label htmlFor={`style-fragment-${styleId}`} className="flex flex-col gap-1 text-sm font-medium">
+        Prompt
+        <textarea
           id={`style-fragment-${styleId}`}
           name="promptFragment"
-          type="text"
+          rows={3}
           defaultValue={promptFragment}
           className={fieldClass}
         />

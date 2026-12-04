@@ -5,6 +5,7 @@ import {
   activeStylePresets,
   launcherCopy,
   projectFromRow,
+  withStylePictures,
   type LauncherProject,
 } from "../../../../lib/projects/launcher";
 import {
@@ -96,7 +97,7 @@ async function ProjectsContent({
     );
   }
 
-  const [listed, stylesResult] = await Promise.all([
+  const [listed, stylesResult, referencesResult] = await Promise.all([
     supabase
       .from("projects")
       .select(
@@ -105,8 +106,12 @@ async function ProjectsContent({
       .order("created_at", { ascending: false }),
     supabase
       .from("visual_styles")
-      .select("id, name, prompt_fragment, position, retired_at")
+      .select("id, name, prompt_fragment, look_line, description, position, retired_at")
       .is("retired_at", null),
+    supabase
+      .from("visual_style_references")
+      .select("style_id, origin, kind, role")
+      .eq("origin", "generated"),
   ]);
 
   if (listed.error) {
@@ -135,7 +140,12 @@ async function ProjectsContent({
     );
   }
 
-  const styles = stylesResult.error ? [] : activeStylePresets(stylesResult.data ?? []);
+  const styles = stylesResult.error
+    ? []
+    : withStylePictures(
+        activeStylePresets(stylesResult.data ?? []),
+        referencesResult.error ? [] : (referencesResult.data ?? []),
+      );
 
   return (
     <LauncherFrame>

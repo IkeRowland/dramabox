@@ -76,6 +76,7 @@ const jobStageLabels: Record<JobStage, string> = {
   merge: "Merge",
   prompt: "Still prompt",
   storyboard: "Storyboard",
+  beats: "Beats",
 };
 
 const jobStatusWords: Record<JobStatus, string> = {

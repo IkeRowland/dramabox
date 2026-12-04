@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import type { ExtractKind } from "../../lib/domain/job";
 import { api } from "../../lib/api";
@@ -20,11 +20,20 @@ import {
   groupCountLabel,
   readyTotalText,
   uploadAssetLabel,
+  insideChoice,
+  insideOutsideQuestion,
+  outsideChoice,
+  whichCityQuestion,
   type AssetGroupIcon,
   type LinkedAsset,
+  type OpenBlank,
+  type PlaceSummary,
+  type SceneSide,
+  type SiteSummary,
 } from "../../lib/assets/production";
 import { StatusChip } from "../ui/StatusChip";
 import { SecondaryButton } from "../ui/SecondaryButton";
+import { TextField } from "../ui/TextField";
 
 const reextractKind: Record<string, ExtractKind> = {
   "Re-extract characters": "character",
@@ -67,6 +76,9 @@ export function AssetProduction({
   openKinds = [],
   openPromptIds = [],
   contradictions = {},
+  places = [],
+  sites = [],
+  openBlanks = [],
 }: {
   children?: ReactNode;
   scriptLocked?: boolean;
@@ -76,6 +88,9 @@ export function AssetProduction({
   openKinds?: readonly ExtractKind[];
   openPromptIds?: readonly string[];
   contradictions?: Partial<Record<ExtractKind, string>>;
+  places?: readonly PlaceSummary[];
+  sites?: readonly SiteSummary[];
+  openBlanks?: readonly OpenBlank[];
 }) {
   const total = assets.length;
   return (
@@ -139,6 +154,9 @@ export function AssetProduction({
                     projectId={projectId}
                     episodeId={episodeId}
                     building={openPromptIds.includes(asset.id)}
+                    places={places}
+                    sites={sites}
+                    openBlanks={openBlanks.filter((blank) => blank.assetId === asset.id)}
                   />
                 ))
               )}
@@ -238,6 +256,9 @@ function AssetCard({
   projectId,
   episodeId,
   building,
+  places,
+  sites,
+  openBlanks,
 }: {
   asset: LinkedAsset;
   label: string;
@@ -246,6 +267,9 @@ function AssetCard({
   projectId: string;
   episodeId: string;
   building: boolean;
+  places: readonly PlaceSummary[];
+  sites: readonly SiteSummary[];
+  openBlanks: readonly OpenBlank[];
 }) {
   const router = useRouter();
   const sending = useRef(false);
@@ -323,7 +347,474 @@ function AssetCard({
       <p className="mt-3 text-xs text-text-faint">{first}</p>
       <p className="text-xs text-text-faint">{second}</p>
       <p className="truncate text-xs text-text-faint">{shown(asset.prompt)}</p>
+      {asset.kind === "character" ? (
+        <CharacterSpeech
+          key={`${asset.id}|${asset.speechNote ?? ""}|${asset.speechSample ?? ""}`}
+          assetId={asset.id}
+          projectId={projectId}
+          episodeId={episodeId}
+          speechNote={asset.speechNote ?? ""}
+          speechSample={asset.speechSample ?? ""}
+        />
+      ) : null}
+      {openBlanks.length > 0 ? (
+        <div className="mt-3 flex flex-col gap-3">
+          {openBlanks.map((blank) => (
+            <OpenBlankForm
+              key={blank.id}
+              blank={blank}
+              projectId={projectId}
+              episodeId={episodeId}
+            />
+          ))}
+        </div>
+      ) : null}
+      <SceneCity asset={asset} places={places} projectId={projectId} episodeId={episodeId} />
+      <SceneSite asset={asset} sites={sites} projectId={projectId} episodeId={episodeId} />
     </article>
+  );
+}
+
+function CharacterSpeech({
+  assetId,
+  projectId,
+  episodeId,
+  speechNote,
+  speechSample,
+}: {
+  assetId: string;
+  projectId: string;
+  episodeId: string;
+  speechNote: string;
+  speechSample: string;
+}) {
+  const router = useRouter();
+  const sending = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const [note, setNote] = useState(speechNote);
+  const [sample, setSample] = useState(speechSample);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (projectId === "" || episodeId === "" || sending.current) return;
+    sending.current = true;
+    setPending(true);
+    setError("");
+    try {
+      await api<{ ok: true }>(`/api/projects/${projectId}/speech`, {
+        method: "POST",
+        body: JSON.stringify({
+          episodeId,
+          assetId,
+          speechNote: note,
+          speechSample: sample,
+        }),
+      });
+      router.refresh();
+    } catch (caught) {
+      const message = thrownMessage(caught);
+      if (message) setError(message);
+    } finally {
+      sending.current = false;
+      setPending(false);
+    }
+  }
+
+  return (
+    <form data-character-speech onSubmit={(event) => void save(event)} className="mt-3 flex flex-col gap-2">
+      <TextField
+        id={`speech-note-${assetId}`}
+        label="Speech note"
+        value={note}
+        onChange={(event) => setNote(event.target.value)}
+      />
+      <TextField
+        id={`speech-sample-${assetId}`}
+        label="Sample"
+        value={sample}
+        onChange={(event) => setSample(event.target.value)}
+      />
+      <SecondaryButton type="submit" size="compact" disabled={pending}>
+        Save
+      </SecondaryButton>
+      {error !== "" ? (
+        <p role="status" className="text-sm text-text">
+          {error}
+        </p>
+      ) : null}
+    </form>
+  );
+}
+
+function OpenBlankForm({
+  blank,
+  projectId,
+  episodeId,
+}: {
+  blank: OpenBlank;
+  projectId: string;
+  episodeId: string;
+}) {
+  const router = useRouter();
+  const sending = useRef(false);
+  const [decision, setDecision] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const line = decision.trim();
+    if (projectId === "" || episodeId === "" || line === "" || sending.current) return;
+    sending.current = true;
+    setPending(true);
+    setError("");
+    try {
+      await api<{ ok: true }>(`/api/projects/${projectId}/blank`, {
+        method: "POST",
+        body: JSON.stringify({
+          episodeId,
+          assetId: blank.assetId,
+          field: blank.field,
+          decision: line,
+        }),
+      });
+      router.refresh();
+    } catch (caught) {
+      const message = thrownMessage(caught);
+      if (message) setError(message);
+    } finally {
+      sending.current = false;
+      setPending(false);
+    }
+  }
+
+  return (
+    <form data-open-blank={blank.field} onSubmit={(event) => void save(event)} className="flex flex-col gap-2">
+      <TextField
+        id={`blank-${blank.id}`}
+        label={blank.field}
+        value={decision}
+        onChange={(event) => setDecision(event.target.value)}
+      />
+      <SecondaryButton type="submit" size="compact" disabled={pending || decision.trim() === ""}>
+        Save
+      </SecondaryButton>
+      {error !== "" ? (
+        <p role="status" className="text-sm text-text">
+          {error}
+        </p>
+      ) : null}
+    </form>
+  );
+}
+
+function SceneCity({
+  asset,
+  places,
+  projectId,
+  episodeId,
+}: {
+  asset: LinkedAsset;
+  places: readonly PlaceSummary[];
+  projectId: string;
+  episodeId: string;
+}) {
+  const router = useRouter();
+  const sending = useRef(false);
+  const [error, setError] = useState("");
+  if (asset.kind !== "scene") return null;
+  const place = places.find((item) => item.id === asset.placeId) ?? null;
+  if (!place && places.length === 0) return null;
+
+  async function assign(placeId: string) {
+    if (projectId === "" || episodeId === "" || sending.current || placeId === "") return;
+    sending.current = true;
+    setError("");
+    try {
+      await api<{ ok: true }>(`/api/projects/${projectId}/place`, {
+        method: "POST",
+        body: JSON.stringify({
+          action: "assign",
+          episodeId,
+          assetId: asset.id,
+          placeId,
+        }),
+      });
+      router.refresh();
+    } catch (caught) {
+      const message = thrownMessage(caught);
+      if (message) setError(message);
+    } finally {
+      sending.current = false;
+    }
+  }
+
+  if (!place) {
+    return (
+      <label className="mt-3 flex flex-col gap-2 text-sm font-medium text-text">
+        {whichCityQuestion}
+        <select
+          name="placeId"
+          className="h-10 w-full rounded-control border border-border bg-raised px-3 font-normal text-text"
+          defaultValue=""
+          onChange={(event) => {
+            const placeId = event.target.value;
+            if (placeId !== "") void assign(placeId);
+          }}
+        >
+          <option value="">Choose a city</option>
+          {places.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </select>
+        {error !== "" ? (
+          <p role="status" className="font-normal text-text">
+            {error}
+          </p>
+        ) : null}
+      </label>
+    );
+  }
+
+  return (
+    <PlaceLinesForm
+      key={`${place.id}|${place.light}|${place.ground}|${place.movement}|${place.distinguish}`}
+      projectId={projectId}
+      episodeId={episodeId}
+      assetId={asset.id}
+      place={place}
+    />
+  );
+}
+
+function PlaceLinesForm({
+  projectId,
+  episodeId,
+  assetId,
+  place,
+}: {
+  projectId: string;
+  episodeId: string;
+  assetId: string;
+  place: PlaceSummary;
+}) {
+  const router = useRouter();
+  const sending = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const [light, setLight] = useState(place.light);
+  const [ground, setGround] = useState(place.ground);
+  const [movement, setMovement] = useState(place.movement);
+  const [distinguish, setDistinguish] = useState(place.distinguish);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (projectId === "" || episodeId === "" || sending.current) return;
+    sending.current = true;
+    setPending(true);
+    setError("");
+    try {
+      await api<{ ok: true }>(`/api/projects/${projectId}/place`, {
+        method: "POST",
+        body: JSON.stringify({
+          action: "lines",
+          episodeId,
+          placeId: place.id,
+          light,
+          ground,
+          movement,
+          distinguish,
+        }),
+      });
+      router.refresh();
+    } catch (caught) {
+      const message = thrownMessage(caught);
+      if (message) setError(message);
+    } finally {
+      sending.current = false;
+      setPending(false);
+    }
+  }
+
+  return (
+    <form onSubmit={(event) => void save(event)} className="mt-3 flex flex-col gap-2">
+      <TextField id={`light-${assetId}`} label="Light" value={light} onChange={(event) => setLight(event.target.value)} />
+      <TextField id={`ground-${assetId}`} label="Ground" value={ground} onChange={(event) => setGround(event.target.value)} />
+      <TextField
+        id={`movement-${assetId}`}
+        label="Movement"
+        value={movement}
+        onChange={(event) => setMovement(event.target.value)}
+      />
+      <TextField
+        id={`distinguish-${assetId}`}
+        label="Distinguish"
+        value={distinguish}
+        onChange={(event) => setDistinguish(event.target.value)}
+      />
+      <SecondaryButton type="submit" size="compact" disabled={pending}>
+        Save
+      </SecondaryButton>
+      {error !== "" ? (
+        <p role="status" className="text-sm text-text">
+          {error}
+        </p>
+      ) : null}
+    </form>
+  );
+}
+
+function SceneSite({
+  asset,
+  sites,
+  projectId,
+  episodeId,
+}: {
+  asset: LinkedAsset;
+  sites: readonly SiteSummary[];
+  projectId: string;
+  episodeId: string;
+}) {
+  if (asset.kind !== "scene" || !asset.placeId) return null;
+  const choices = sites.filter((item) => item.placeId === asset.placeId);
+  if (choices.length === 0) return null;
+  const current = choices.find((item) => item.id === asset.siteId) ?? null;
+  return (
+    <SiteForm
+      key={`${asset.siteId ?? ""}|${asset.side ?? ""}|${choices
+        .map((item) => `${item.id}|${item.materials}|${item.condition}`)
+        .join(";")}`}
+      projectId={projectId}
+      episodeId={episodeId}
+      assetId={asset.id}
+      choices={choices}
+      siteId={current?.id ?? ""}
+      side={asset.side ?? ""}
+      materials={current?.materials ?? ""}
+      condition={current?.condition ?? ""}
+    />
+  );
+}
+
+function SiteForm({
+  projectId,
+  episodeId,
+  assetId,
+  choices,
+  siteId,
+  side,
+  materials,
+  condition,
+}: {
+  projectId: string;
+  episodeId: string;
+  assetId: string;
+  choices: readonly SiteSummary[];
+  siteId: string;
+  side: SceneSide | "";
+  materials: string;
+  condition: string;
+}) {
+  const router = useRouter();
+  const sending = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const [chosenSite, setChosenSite] = useState(siteId);
+  const [chosenSide, setChosenSide] = useState<SceneSide | "">(side);
+  const [materialsText, setMaterialsText] = useState(materials);
+  const [conditionText, setConditionText] = useState(condition);
+
+  function chooseSite(nextId: string) {
+    setChosenSite(nextId);
+    const next = choices.find((item) => item.id === nextId);
+    if (!next) return;
+    setMaterialsText(next.materials);
+    setConditionText(next.condition);
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (projectId === "" || episodeId === "" || sending.current) return;
+    sending.current = true;
+    setPending(true);
+    setError("");
+    try {
+      await api<{ ok: true }>(`/api/projects/${projectId}/site`, {
+        method: "POST",
+        body: JSON.stringify({
+          episodeId,
+          assetId,
+          siteId: chosenSite,
+          side: chosenSide,
+          materials: materialsText,
+          condition: conditionText,
+        }),
+      });
+      router.refresh();
+    } catch (caught) {
+      const message = thrownMessage(caught);
+      if (message) setError(message);
+    } finally {
+      sending.current = false;
+      setPending(false);
+    }
+  }
+
+  return (
+    <form onSubmit={(event) => void save(event)} className="mt-3 flex flex-col gap-2">
+      <label className="flex flex-col gap-2 text-sm font-medium text-text">
+        Site
+        <select
+          name="siteId"
+          value={chosenSite}
+          className="h-10 w-full rounded-control border border-border bg-raised px-3 font-normal text-text"
+          onChange={(event) => chooseSite(event.target.value)}
+        >
+          <option value="">Choose a site</option>
+          {choices.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="flex flex-col gap-2 text-sm font-medium text-text">
+        {insideOutsideQuestion}
+        <select
+          name="side"
+          value={chosenSide}
+          className="h-10 w-full rounded-control border border-border bg-raised px-3 font-normal text-text"
+          onChange={(event) => setChosenSide(event.target.value as SceneSide | "")}
+        >
+          <option value="">Choose</option>
+          <option value="interior">{insideChoice}</option>
+          <option value="exterior">{outsideChoice}</option>
+        </select>
+      </label>
+      <TextField
+        id={`materials-${assetId}`}
+        label="Materials"
+        value={materialsText}
+        onChange={(event) => setMaterialsText(event.target.value)}
+      />
+      <TextField
+        id={`condition-${assetId}`}
+        label="Condition"
+        value={conditionText}
+        onChange={(event) => setConditionText(event.target.value)}
+      />
+      <SecondaryButton type="submit" size="compact" disabled={pending}>
+        Save
+      </SecondaryButton>
+      {error !== "" ? (
+        <p role="status" className="text-sm text-text">
+          {error}
+        </p>
+      ) : null}
+    </form>
   );
 }
 

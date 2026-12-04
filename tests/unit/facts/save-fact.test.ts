@@ -8,6 +8,29 @@ const valid = {
   stillTrue: true,
 };
 
+test("a fact body keeps a scene span and rejects a span that is still open", () => {
+  expect(
+    parseFactBody({
+      ...valid,
+      fromScene: "S01",
+      untilScene: "S03",
+      stillTrue: false,
+    }),
+  ).toEqual({
+    ...valid,
+    fromScene: "S01",
+    untilScene: "S03",
+    stillTrue: false,
+  });
+  expect(parseFactBody({ ...valid, fromScene: "S02A", untilScene: null })).toEqual({
+    ...valid,
+    fromScene: "S02A",
+    untilScene: null,
+  });
+  expect(parseFactBody({ ...valid, fromScene: "3", untilScene: null })).toBeNull();
+  expect(parseFactBody({ ...valid, untilScene: "S04", stillTrue: true })).toBeNull();
+});
+
 test("a fact body parses, and a bad id or an unknown field does not", () => {
   expect(parseFactBody(valid)).toEqual(valid);
   expect(

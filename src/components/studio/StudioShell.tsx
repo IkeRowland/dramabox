@@ -32,6 +32,7 @@ const jobStages: readonly JobStage[] = [
   "merge",
   "prompt",
   "storyboard",
+  "beats",
 ];
 
 const jobStatuses: readonly JobStatus[] = [
@@ -233,7 +234,7 @@ export async function StudioShell({
       .eq("organization_id", episode.organizationId),
     supabase
       .from("seasons")
-      .select("boundary")
+      .select("boundary, world_rules")
       .eq("id", episode.seasonId)
       .eq("organization_id", episode.organizationId)
       .maybeSingle(),
@@ -265,11 +266,13 @@ export async function StudioShell({
   const jobs = orderedJobRows === null ? null : mapJobs(orderedJobRows);
   const sandboxSum = ledgerEntries === null ? null : available(ledgerEntries, "sandbox");
   const episodeCount = episodeCountRead.error ? null : episodeCountRead.count;
-  const boundaryRow = boundaryRead.data as { boundary?: unknown } | null;
+  const boundaryRow = boundaryRead.data as { boundary?: unknown; world_rules?: unknown } | null;
   const seasonBoundary =
     boundaryRead.error || !boundaryRow || typeof boundaryRow.boundary !== "string"
       ? null
       : boundaryRow.boundary;
+  const seasonWorldRules =
+    boundaryRow && typeof boundaryRow.world_rules === "string" ? boundaryRow.world_rules : "";
   const maxPosition = maxPositionRead.error
     ? null
     : finiteNumber((maxPositionRead.data as { position?: unknown } | null)?.position);
@@ -304,7 +307,11 @@ export async function StudioShell({
       ) : null}
       {seasonBoundary !== null && isLastEpisode(episode.position, maxPosition) ? (
         <div className="shrink-0 border-b border-border px-4 py-3">
-          <SeasonEnding episodeId={episode.id} boundary={seasonBoundary} />
+          <SeasonEnding
+            episodeId={episode.id}
+            boundary={seasonBoundary}
+            worldRules={seasonWorldRules}
+          />
         </div>
       ) : null}
       <div className="flex min-h-0 flex-1">

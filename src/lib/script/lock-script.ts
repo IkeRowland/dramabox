@@ -76,6 +76,9 @@ export function mapLockRpcError(message: string): LockRpcError | null {
   if (code === "script_unlocked") {
     return { status: 409, code: "script_unlocked", message: "The script is not locked." };
   }
+  if (code === "scene_number_used") {
+    return { status: 409, code: "validation", message: "That scene number is already used." };
+  }
   if (code === "reversal_repeat") {
     const mechanism = message.trim().split("\n")[1]?.trim() ?? "";
     const text = reversalRepeatMessage(mechanism);

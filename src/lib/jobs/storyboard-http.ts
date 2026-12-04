@@ -20,11 +20,31 @@ const videoPromptBody = z.strictObject({
 
 const shotFieldBodySchema = z.union([descriptionBody, atmosphereBody, durationBody, videoPromptBody]);
 
+const bridgeBodySchema = z.strictObject({
+  afterShotId: z.uuid(),
+});
+
+const deleteBridgeBodySchema = z.strictObject({
+  shotId: z.uuid(),
+});
+
 export type ShotFieldBody =
   | { field: "description"; description: string }
   | { field: "atmosphere"; atmosphere: string }
   | { field: "duration"; durationSeconds: number }
   | { field: "video_prompt"; videoPrompt: string };
+
+export function parseBridgeBody(body: unknown): { ok: true; afterShotId: string } | { ok: false } {
+  const parsed = bridgeBodySchema.safeParse(body);
+  if (!parsed.success) return { ok: false };
+  return { ok: true, afterShotId: parsed.data.afterShotId };
+}
+
+export function parseDeleteBridgeBody(body: unknown): { ok: true; shotId: string } | { ok: false } {
+  const parsed = deleteBridgeBodySchema.safeParse(body);
+  if (!parsed.success) return { ok: false };
+  return { ok: true, shotId: parsed.data.shotId };
+}
 
 export function parseShotFieldBody(body: unknown): { ok: true; body: ShotFieldBody } | { ok: false } {
   const parsed = shotFieldBodySchema.safeParse(body);
@@ -120,6 +140,16 @@ const rpcErrors = {
     status: 409,
     code: "validation",
     message: "Shot length is 8 to 15 seconds.",
+  },
+  bridge_not_offered: {
+    status: 409,
+    code: "validation",
+    message: "Add a bridge only between two shots in different cities.",
+  },
+  bridge_not_found: {
+    status: 404,
+    code: "forbidden",
+    message: "That bridge could not be found.",
   },
   below_cost: {
     status: 409,

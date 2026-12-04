@@ -14,6 +14,13 @@ function fact(overrides: Partial<Fact> = {}): Fact {
     stillTrue: true,
     sourceEpisodeId: "22222222-2222-4222-8222-222222222222",
     ...overrides,
+    fromScene: overrides.fromScene ?? "S01",
+    untilScene:
+      overrides.untilScene === undefined
+        ? (overrides.stillTrue ?? true)
+          ? null
+          : (overrides.fromScene ?? "S01")
+        : overrides.untilScene,
   };
 }
 

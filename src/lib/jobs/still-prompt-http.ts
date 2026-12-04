@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { openFactsRefusal } from "../assets/blanks";
 
 export const stillPromptValidationMessage = "Check the text and try again.";
 
@@ -105,6 +106,9 @@ export function stillPromptRpcCode(message: string): string {
 
 export function mapStillPromptRpcError(message: string): StillPromptHttpError | null {
   const code = stillPromptRpcCode(message);
+  if (code.startsWith(openFactsRefusal)) {
+    return { status: 409, code: "validation", message: code };
+  }
   if (!isRpcCode(code)) return null;
   return rpcErrors[code];
 }

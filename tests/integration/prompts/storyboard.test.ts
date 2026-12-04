@@ -18,7 +18,7 @@ const requiredEnv = [
 
 type RequiredEnv = (typeof requiredEnv)[number];
 
-const script = "We leave tonight.";
+const script = "Lin Xiaoyu (V.O.): We leave tonight.";
 const sceneName = "Office \u00B7 Dusk";
 const firstPicture = "Lin Xiaoyu stands by the door.";
 const secondPicture = "The letter is on the table.";
@@ -255,12 +255,22 @@ test.skipIf(missing.length > 0)(
     }
 
     const suffix = crypto.randomUUID();
-    const created = await member.rpc("create_project", {
-      name: `Story 2.12 ${suffix}`,
-      aspect_ratio: "16:9",
-      visual_style_name: `Ink wash ${suffix}`,
-      prompt_fragment: `flat ink wash, no text, ${suffix}`,
-    });
+    const styleName = `Ink wash ${suffix}`;
+    let styleId = "";
+    try {
+      const addedStyle = await owner.rpc("add_visual_style", {
+        name: styleName,
+        prompt_fragment: `flat ink wash, no text, ${suffix}`,
+      });
+      expect(addedStyle.error).toBeNull();
+      expect(typeof addedStyle.data).toBe("string");
+      styleId = addedStyle.data as string;
+
+      const created = await member.rpc("create_project", {
+        name: `Story 2.12 ${suffix}`,
+        aspect_ratio: "16:9",
+        visual_style_id: styleId,
+      });
     expect(created.error).toBeNull();
     const projectId = created.data as string;
 
@@ -312,6 +322,11 @@ test.skipIf(missing.length > 0)(
         time: "Dusk",
         description: "A quiet office.",
         lighting: "Warm lamps.",
+        place: "Lagos",
+        light: "warm dusk",
+        ground: "office tile",
+        movement: "people walk",
+        distinguish: "this city stays itself",
       },
     });
     await plantExtract(member, first.id, "prop", {
@@ -346,7 +361,9 @@ test.skipIf(missing.length > 0)(
       [{ id: prop.id, name: prop.name }],
     );
     expect(segments).toHaveLength(2);
-    expect(segments[0].lines.map((line) => line.text)).toEqual(["We leave tonight."]);
+    expect(segments[0].lines).toEqual([
+      { speakerAssetId: character.id, text: "We leave tonight.", delivery: "vo" },
+    ]);
     expect(segments[1].lines).toEqual([]);
 
     const firstJob = await plantStoryboard(member, first.id);
@@ -421,7 +438,7 @@ test.skipIf(missing.length > 0)(
 
     const lines = await member
       .from("spoken_lines")
-      .select("shot_id, speaker_asset_id, text")
+      .select("shot_id, speaker_asset_id, text, delivery")
       .in(
         "shot_id",
         shotRows.map((row) => row.id),
@@ -432,6 +449,7 @@ test.skipIf(missing.length > 0)(
         shot_id: shotRows[0].id,
         speaker_asset_id: character.id,
         text: "We leave tonight.",
+        delivery: "vo",
       },
     ]);
 
@@ -443,6 +461,7 @@ test.skipIf(missing.length > 0)(
       [prop.name],
     );
     expect(derived).not.toContain("We leave tonight.");
+    expect(derived).not.toContain("V.O.");
     expect(derived.startsWith(`0-3 @Lin Xiaoyu @${sceneName} @Letter.`)).toBe(true);
     meetingRanges(derived);
 
@@ -497,6 +516,25 @@ test.skipIf(missing.length > 0)(
     const afterBlank = await member.from("shots").select("id").eq("episode_id", first.id);
     expect(afterBlank.error).toBeNull();
     expect(afterBlank.data).toEqual([{ id: remaining[0].id }]);
+    } finally {
+      if (styleId !== "") {
+        const retired = await owner.rpc("retire_visual_style", { style_id: styleId });
+        if (retired.error) {
+          throw new Error(retired.error.message);
+        }
+        const activeStyles = await owner
+          .from("visual_styles")
+          .select("id")
+          .eq("name", styleName)
+          .is("retired_at", null);
+        if (activeStyles.error) {
+          throw new Error(activeStyles.error.message);
+        }
+        if ((activeStyles.data ?? []).length > 0) {
+          throw new Error(`active style left behind: ${styleName}`);
+        }
+      }
+    }
   },
   90_000,
 );

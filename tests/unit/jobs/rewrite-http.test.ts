@@ -32,6 +32,11 @@ test("rewrite rpc failures map to the route status, code, and message", () => {
     code: "validation",
     message: "Raw content has no text yet.",
   });
+  expect(mapRewriteRpcError("beats_not_accepted")).toEqual({
+    status: 409,
+    code: "validation",
+    message: "Accept the beats before Rewrite.",
+  });
   expect(mapRewriteRpcError("rewrite_running")).toEqual({
     status: 409,
     code: "validation",

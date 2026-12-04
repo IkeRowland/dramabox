@@ -209,6 +209,9 @@ test("rewrite shows an existing script and does not invent a block", () => {
       revision: "script",
       episodeId: "episode-1",
       rewritePhase: "finished",
+      targetSeconds: 90,
+      beatsAccepted: true,
+      beats: [{ position: 1, body: "Ada opens the door." }],
     }),
   );
   expect(html).toContain("INT. ROOM");
@@ -235,6 +238,8 @@ test("a rewrite column shows a stored fact", () => {
     statement: "Ada wants the key.",
     stillTrue: true,
     sourceEpisodeId: "episode-1",
+    fromScene: "S01",
+    untilScene: null,
   };
   const html = renderToStaticMarkup(
     createElement(ScriptColumn, {
@@ -376,6 +381,21 @@ test("lock stays on the rewrite column until the script is locked", () => {
   expect(locked).toContain('data-script-action="unlock"');
   expect(locked).not.toContain('data-script-action="lock"');
   expect(locked).toContain("readOnly");
+  expect(locked).not.toContain("data-lock-date");
+
+  const dated = renderToStaticMarkup(
+    createElement(ScriptColumn, {
+      mode: "rewrite",
+      text: "INT. ROOM",
+      revision: "lock-dated",
+      episodeId: "episode-1",
+      rewritePhase: "blocked",
+      scriptLocked: true,
+      scriptLockedAt: "2026-12-03T15:04:05.000Z",
+    }),
+  );
+  expect(dated).toContain('data-lock-date');
+  expect(dated).toContain("Locked 3 Dec 2026");
 });
 
 test("script save shows the returned notice and leaves a refusal unsaved", () => {

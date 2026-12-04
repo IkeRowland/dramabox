@@ -1,7 +1,9 @@
 import type { Fact } from "../domain/fact";
 import type { AspectRatio } from "../domain/project";
 import { sortFacts } from "../facts/rewrite-prompt";
+import { coveringFactInstruction, factLine, spanCoversScene } from "../facts/span";
 import type { AppliedFakeRewrite, FakeMuapiResult } from "../jobs/muapi-result";
+import { scriptWithoutOmittedScenes } from "../script/revisions";
 
 const characterFormat = [
   "Build one still prompt for this one character.",
@@ -15,7 +17,7 @@ const characterFormat = [
   "Return the passage and no other text.",
 ].join("\n");
 
-const sceneFormat = [
+const sceneFormatLines = [
   "Build one still prompt for this one scene.",
   "The prompt is one passage for a still establishing shot, framed for the project's aspect ratio.",
   "A 9:16 project is composed tall. It is not a wide frame to be cropped later.",
@@ -25,8 +27,19 @@ const sceneFormat = [
   "End by stating the scene is empty.",
   "Describe no person, no readable sign, and nothing in motion.",
   "Write no visual-style words.",
-  "Return the passage and no other text.",
-].join("\n");
+  "Write no city rules. The city is added after you.",
+];
+
+const interiorSceneLine = "Describe this room. Do not describe the facade.";
+const exteriorSceneLine = "Describe the facade, the gate, or the frontage. Do not describe the furniture inside.";
+
+function sceneFormat(side: "interior" | "exterior" | null | undefined): string {
+  const lines = [...sceneFormatLines];
+  if (side === "interior") lines.push(interiorSceneLine);
+  if (side === "exterior") lines.push(exteriorSceneLine);
+  lines.push("Return the passage and no other text.");
+  return lines.join("\n");
+}
 
 const propFormat = [
   "Build one still prompt for this one prop.",
@@ -45,6 +58,8 @@ export type StillPromptAsset = {
   otherNames?: readonly string[];
   seasonFacts?: readonly Fact[];
   packBody?: string | null;
+  side?: "interior" | "exterior" | null;
+  sceneNumber?: string | null;
 };
 
 function trimmed(value: string | undefined): string {
@@ -97,14 +112,14 @@ function otherCast(asset: StillPromptAsset): string[] {
 function wardrobeLines(asset: StillPromptAsset): string[] {
   const own = trimmed(asset.name);
   const matched = (asset.seasonFacts ?? []).filter(
-    (fact) => fact.stillTrue && fact.kind === "wardrobe" && fact.subject === own,
+    (fact) => fact.kind === "wardrobe" && fact.subject === own && spanCoversScene(fact, asset.sceneNumber),
   );
-  return sortFacts(matched).map((fact) => `${fact.kind}: ${fact.subject}: ${fact.statement}`);
+  return sortFacts(matched).map((fact) => factLine(fact));
 }
 
 export function buildAssetPrompt(asset: StillPromptAsset): string {
   const format =
-    asset.kind === "character" ? characterFormat : asset.kind === "scene" ? sceneFormat : propFormat;
+    asset.kind === "character" ? characterFormat : asset.kind === "scene" ? sceneFormat(asset.side) : propFormat;
   const pack = typeof asset.packBody === "string" ? asset.packBody.trim() : "";
   const sections = pack === "" ? [format] : [pack, format];
   let text = sections.join("\n\n");
@@ -124,16 +139,217 @@ export function buildAssetPrompt(asset: StillPromptAsset): string {
   }
   const wardrobe = wardrobeLines(asset);
   if (wardrobe.length > 0) {
-    text += `\n\nStill true, do not contradict:\n${wardrobe.join("\n")}`;
+    text += `\n\nStill true, do not contradict:\n${wardrobe.join("\n")}\n${coveringFactInstruction}`;
   }
   return text;
 }
 
-export function storeAssetPrompt(fragment: string, passage: string): string | null {
+export type PlacePromptLines = {
+  light: string;
+  ground: string;
+  movement: string;
+  distinguish: string;
+};
+
+export type SitePromptLines = {
+  materials: string;
+  condition: string;
+  side: "interior" | "exterior";
+};
+
+function sitePromptLines(site: SitePromptLines | null | undefined): string | null {
+  if (!site) return null;
+  const materials = site.materials.trim();
+  const condition = site.condition.trim();
+  if (materials === "" || condition === "" || (site.side !== "interior" && site.side !== "exterior")) {
+    return null;
+  }
+  return `Materials: ${materials}\nCondition: ${condition}\nSide: ${site.side}`;
+}
+
+export function storeAssetPrompt(
+  fragment: string,
+  passage: string,
+  place?: PlacePromptLines | null,
+  site?: SitePromptLines | null,
+): string | null {
   const style = fragment.trim();
   const text = passage.trim();
   if (style === "" || text === "") return null;
-  return `${style}\n${text}`;
+  if (!place) return `${style}\n${text}`;
+  const light = place.light.trim();
+  const ground = place.ground.trim();
+  const movement = place.movement.trim();
+  const distinguish = place.distinguish.trim();
+  if (light === "" || ground === "" || movement === "" || distinguish === "") {
+    return `${style}\n${text}`;
+  }
+  const placeBlock = `Light: ${light}\nGround: ${ground}\nMovement: ${movement}\nDistinguish: ${distinguish}`;
+  const siteBlock = sitePromptLines(site);
+  if (!siteBlock) return `${style}\n\n${placeBlock}\n\n${text}`;
+  return `${style}\n\n${placeBlock}\n\n${siteBlock}\n\n${text}`;
+}
+
+const styleDevelopRequest = [
+  "Develop this visual style.",
+  "Write a look line of one sentence for the person choosing it.",
+  "Write a description of three or four sentences that explains the look.",
+  "Write the lens, the movement, the light, the palette, the texture, and the never line.",
+  "Write the prompt in one or two English sentences. The prompt is what later images start with.",
+  "Use the brief and each reference. Take only what its take line says. Leave out what its leave line says.",
+  "Do not copy a person, a title, or a story from a reference.",
+  "Do not reproduce a reference frame. Use a reference only for its rules.",
+  "Write no city, no room, and no character.",
+  "Return only these labels, each on its own line:",
+  "Look:",
+  "Description:",
+  "Lens:",
+  "Movement:",
+  "Light:",
+  "Palette:",
+  "Texture:",
+  "Never:",
+  "Prompt:",
+].join("\n");
+
+export type StyleReferenceKind = "image" | "clip" | "url";
+
+export type StyleRole = "style" | "light" | "camera";
+
+export type StyleReferenceInput = {
+  kind: StyleReferenceKind;
+  role: StyleRole;
+  take: string;
+  leave: string;
+  rightsConfirmed: boolean;
+  page?: string;
+};
+
+const unreadPage = "The link could not be read.";
+
+const pictureFrameLine: Record<StyleRole, string> = {
+  style: "A frame of the style only.",
+  light: "A frame of the light only.",
+  camera: "A frame of the camera only.",
+};
+
+export type StyleRules = {
+  lens: string;
+  movement: string;
+  light: string;
+  palette: string;
+  texture: string;
+  never: string;
+};
+
+export type StyleDevelopText = {
+  lookLine: string;
+  description: string;
+  rules: StyleRules;
+  prompt: string;
+};
+
+export type StylePictureJob = {
+  part: StyleRole;
+  prompt: string;
+};
+
+function referenceBlock(reference: StyleReferenceInput): string {
+  const lines = [
+    "Reference:",
+    `Kind: ${reference.kind}`,
+    `Role: ${reference.role}`,
+    `Take: ${reference.take.trim()}`,
+    `Leave: ${reference.leave.trim()}`,
+  ];
+  if (reference.kind === "url") {
+    const page = reference.page?.trim() ?? "";
+    lines.push(`Page: ${page === "" ? unreadPage : page}`);
+  }
+  return lines.join("\n");
+}
+
+export function buildStylePrompt(
+  brief: string,
+  references: readonly StyleReferenceInput[],
+): string {
+  const sections = [styleDevelopRequest, `Brief: ${brief.trim()}`];
+  for (const reference of references) {
+    if (!reference.rightsConfirmed) continue;
+    sections.push(referenceBlock(reference));
+  }
+  return sections.join("\n\n");
+}
+
+function labelAt(line: string): { label: string; rest: string } | null {
+  const match = /^(Look|Description|Lens|Movement|Light|Palette|Texture|Never|Prompt):(.*)$/.exec(line);
+  if (!match) return null;
+  return { label: match[1] ?? "", rest: (match[2] ?? "").trim() };
+}
+
+export function parseStyleDevelop(output: string): StyleDevelopText | null {
+  const chunks = new Map<string, string>();
+  let current = "";
+  const normalized = output.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  for (const line of normalized.split("\n")) {
+    const labeled = labelAt(line);
+    if (labeled) {
+      current = labeled.label;
+      const previous = chunks.get(current);
+      chunks.set(current, previous === undefined ? labeled.rest : `${previous}\n${labeled.rest}`.trim());
+      continue;
+    }
+    if (current === "") continue;
+    const previous = chunks.get(current) ?? "";
+    chunks.set(current, `${previous}\n${line}`.trim());
+  }
+
+  const lookLine = (chunks.get("Look") ?? "").trim();
+  const description = (chunks.get("Description") ?? "").trim();
+  const prompt = (chunks.get("Prompt") ?? "").trim();
+  if (lookLine === "" || description === "" || prompt === "") return null;
+  return {
+    lookLine,
+    description,
+    prompt,
+    rules: {
+      lens: (chunks.get("Lens") ?? "").trim(),
+      movement: (chunks.get("Movement") ?? "").trim(),
+      light: (chunks.get("Light") ?? "").trim(),
+      palette: (chunks.get("Palette") ?? "").trim(),
+      texture: (chunks.get("Texture") ?? "").trim(),
+      never: (chunks.get("Never") ?? "").trim(),
+    },
+  };
+}
+
+export function buildStylePicturePrompt(
+  fragment: string,
+  part: StyleRole,
+  ownerImage: boolean,
+): string {
+  const lines = [
+    fragment.trim(),
+    pictureFrameLine[part],
+    "Do not reproduce a reference frame.",
+    "No people.",
+  ];
+  if (ownerImage) {
+    lines.push("The owner image for this role is the reference to follow.");
+  }
+  return lines.join("\n");
+}
+
+export function stylePictureJobs(
+  output: string,
+  ownerImageRoles: readonly StyleRole[] = [],
+): StylePictureJob[] {
+  const parsed = parseStyleDevelop(output);
+  if (!parsed) return [];
+  return (["style", "light", "camera"] as const).map((part) => ({
+    part,
+    prompt: buildStylePicturePrompt(parsed.prompt, part, ownerImageRoles.includes(part)),
+  }));
 }
 
 const unbilledReason = "MuAPI did not charge this still prompt.";
@@ -248,8 +464,17 @@ const storyboardRequest = [
   "Sub-shot: 2",
   "Picture: text",
   'Line: Name says: "line"',
+  "Plate: scene",
+  "Join: cut",
   "When a reverse or a cut to the other person's close-up starts, end the block and start the next segment.",
   "If that cut is still inside a block, put Cut: reverse or Cut: close-up on its own line before the later sub-shots.",
+  "A segment with no spoken line is B-roll.",
+  "Plate: scene, city, or prop.",
+  "Plate city is a picture of that city with no people and no room.",
+  "Plate prop is the object already in the prop list.",
+  "A dissolve or a match cut is its own segment and names the pictures it joins.",
+  "Add no city, no journey, and no plate the script does not show.",
+  "A cut is the gap between segments. Do not write a segment for a cut.",
 ].join("\n");
 
 function byCodeUnit(left: string, right: string): number {
@@ -280,7 +505,7 @@ export function buildStoryboardPrompt(
     listedNames("Characters", characters),
     listedNames("Scenes", scenes),
     propsSection,
-    `Script:\n${script}`,
+    `Script:\n${scriptWithoutOmittedScenes(script)}`,
   ];
   if (pack !== "") sections.unshift(pack);
   return sections.join("\n\n");
@@ -313,6 +538,13 @@ function spanLengths(seconds: number): number[] {
   }
   if (remaining > 0) lengths.push(remaining);
   return lengths;
+}
+
+export function buildTransitionPrompt(fromDescription: string, toDescription: string): string {
+  const from = fromDescription.trim();
+  const to = toDescription.trim();
+  if (from === "" || to === "") return "";
+  return `${from} into ${to}`;
 }
 
 export function buildShotPrompt(
@@ -353,4 +585,18 @@ export function buildShotPrompt(
     }
   }
   return lines.join("\n");
+}
+
+const beatPromptLines = [
+  "Turn the raw text into beats.",
+  "One beat is one action the viewer can see.",
+  "Beats are not equal length. A short beat may follow a long one.",
+  "Write no scene heading, no camera, and no line of dialogue.",
+  "Add no event the raw text does not contain.",
+  "The episode plays for about the stated length.",
+  "Return only Beat: lines, in order.",
+];
+
+export function buildBeatPrompt(rawText: string, targetSeconds: number): string {
+  return `${beatPromptLines.join("\n")}\n\nLength: ${targetSeconds}\n\nRaw: ${rawText}`;
 }

@@ -32,6 +32,21 @@ export function durationLine(duration: string | null | undefined): string {
   return trimmed === "" ? "—" : trimmed;
 }
 
+export function readTargetSeconds(value: unknown): number | null {
+  if (typeof value === "number" && Number.isInteger(value) && value > 0) return value;
+  if (typeof value === "string" && /^\d+$/.test(value)) {
+    const parsed = Number(value);
+    if (parsed > 0) return parsed;
+  }
+  return null;
+}
+
+export function durationFromTargetSeconds(seconds: number | null | undefined): string | null {
+  const stored = readTargetSeconds(seconds);
+  if (stored === null) return null;
+  return `${stored}s`;
+}
+
 export function resolutionLabel(resolution: string): string {
   const trimmed = resolution.trim();
   return trimmed === "" ? "720p" : trimmed;

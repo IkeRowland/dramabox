@@ -4,6 +4,8 @@ import type { Episode, Season } from "../../../../lib/domain/episode";
 import type { Fact } from "../../../../lib/domain/fact";
 import { mapFactRow } from "../../../../lib/facts/save-fact";
 import { sortFacts } from "../../../../lib/facts/rewrite-prompt";
+import { readTargetSeconds } from "../../../../lib/projects/episode-card";
+import { readStoredBeats, type StoredBeat } from "../../../../lib/script/beats";
 import { createClient } from "../../../../lib/supabase/server";
 
 export type LoadedEpisode = {
@@ -43,7 +45,7 @@ export async function loadEpisode(
   const loaded = await supabase
     .from("episodes")
     .select(
-      "id, season_id, organization_id, position, title, resolution, raw_text, script, script_locked_at, status, seasons(id, project_id, organization_id, position, boundary)",
+      "id, season_id, organization_id, position, title, resolution, raw_text, script, script_locked_at, script_revision_id, target_seconds, beats_accepted_at, status, seasons(id, project_id, organization_id, position, boundary, world_rules)",
     )
     .eq("id", episodeId)
     .maybeSingle();
@@ -60,6 +62,9 @@ export async function loadEpisode(
     raw_text: string;
     script: string;
     script_locked_at: string | null;
+    script_revision_id: string | null;
+    target_seconds: unknown;
+    beats_accepted_at: string | null;
     status: string;
     seasons:
       | {
@@ -68,6 +73,7 @@ export async function loadEpisode(
           organization_id: string;
           position: number;
           boundary: string;
+          world_rules: string;
         }
       | Array<{
           id: string;
@@ -75,6 +81,7 @@ export async function loadEpisode(
           organization_id: string;
           position: number;
           boundary: string;
+          world_rules: string;
         }>
       | null;
   };
@@ -103,6 +110,12 @@ export async function loadEpisode(
       rawText: row.raw_text,
       script: row.script,
       scriptLockedAt: row.script_locked_at,
+      scriptRevisionId: typeof row.script_revision_id === "string" ? row.script_revision_id : null,
+      targetSeconds: readTargetSeconds(row.target_seconds),
+      beatsAcceptedAt:
+        typeof row.beats_accepted_at === "string" && row.beats_accepted_at.trim() !== ""
+          ? row.beats_accepted_at
+          : null,
       status: row.status,
     },
     season: {
@@ -111,6 +124,7 @@ export async function loadEpisode(
       organizationId: seasonRow.organization_id,
       position: seasonRow.position,
       boundary: seasonRow.boundary,
+      worldRules: typeof seasonRow.world_rules === "string" ? seasonRow.world_rules : "",
     },
   };
 }
@@ -157,7 +171,9 @@ export async function loadEpisodeFacts(
   const supabase = await createClient();
   const read = await supabase
     .from("facts")
-    .select("id, episode_id, kind, subject, statement, still_true, source_episode_id")
+    .select(
+      "id, episode_id, kind, subject, statement, still_true, source_episode_id, from_scene, until_scene",
+    )
     .eq("episode_id", episodeId)
     .eq("organization_id", organizationId);
 
@@ -201,4 +217,20 @@ export async function loadFactSourceTitles(
     titles[row.id] = row.title;
   }
   return titles;
+}
+
+export async function loadEpisodeBeats(
+  episodeId: string,
+  organizationId: string,
+): Promise<StoredBeat[]> {
+  const supabase = await createClient();
+  const read = await supabase
+    .from("episode_beats")
+    .select("position, body")
+    .eq("episode_id", episodeId)
+    .eq("organization_id", organizationId)
+    .order("position", { ascending: true });
+
+  if (read.error || !read.data) return [];
+  return readStoredBeats(read.data) ?? [];
 }

@@ -9,8 +9,7 @@ import { createClient } from "../../../lib/supabase/server";
 
 const createProjectSchema = z.strictObject({
   name: z.string().trim().min(1),
-  visualStyleName: z.string().trim().min(1),
-  promptFragment: z.string().trim().min(1),
+  visualStyleId: z.uuid(),
   aspectRatio: z.enum(["16:9", "9:16"]),
   genre: z.string().trim().min(1).optional(),
   logline: z.string().trim().min(1).optional(),
@@ -18,9 +17,8 @@ const createProjectSchema = z.strictObject({
 
 const raisedMessages = {
   blank_name: "Enter a project name.",
-  blank_visual_style: "Enter a visual style name.",
-  blank_prompt_fragment: "Enter a prompt fragment.",
   invalid_aspect_ratio: "Choose 16:9 or 9:16.",
+  style_not_ready: "That visual style is not ready.",
 } as const;
 
 type RaisedCode = keyof typeof raisedMessages;
@@ -63,8 +61,7 @@ function validationMessage(error: z.ZodError): string {
   const fields = new Set(error.issues.map((issue) => String(issue.path[0])));
   if (fields.has("aspectRatio")) return "Choose 16:9 or 9:16.";
   if (fields.has("name")) return "Enter a project name.";
-  if (fields.has("visualStyleName")) return "Enter a visual style name.";
-  if (fields.has("promptFragment")) return "Enter a prompt fragment.";
+  if (fields.has("visualStyleId")) return "That visual style is not available.";
   return "Check the project fields and try again.";
 }
 
@@ -83,7 +80,7 @@ function mapRpcError(message: string): Response {
     return apiError(401, "unauthenticated", "You need to sign in.");
   }
   if (code === "forbidden") {
-    return apiError(403, "forbidden", "You are not in an organization.");
+    return apiError(403, "forbidden", "That visual style is not available.");
   }
   if (isRaisedCode(code)) {
     return apiError(400, "validation", raisedMessages[code]);
@@ -126,8 +123,7 @@ export async function POST(request: Request): Promise<Response> {
   const created = await supabase.rpc("create_project", {
     name: parsed.data.name,
     aspect_ratio: parsed.data.aspectRatio,
-    visual_style_name: parsed.data.visualStyleName,
-    prompt_fragment: parsed.data.promptFragment,
+    visual_style_id: parsed.data.visualStyleId,
     genre: parsed.data.genre ?? null,
     logline: parsed.data.logline ?? null,
   });

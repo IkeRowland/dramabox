@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Fact, FactKind } from "../domain/fact";
 import { parseEpisodeId } from "../script/save-raw";
+import { sceneNumberPattern } from "./span";
 
 export const factValidationMessage = "Check the fact and try again.";
 
@@ -12,6 +13,8 @@ const factBodySchema = z.strictObject({
   subject: z.string(),
   statement: z.string(),
   stillTrue: z.boolean(),
+  fromScene: z.string().optional(),
+  untilScene: z.union([z.string(), z.null()]).optional(),
 });
 
 export type FactBody = z.infer<typeof factBodySchema>;
@@ -20,7 +23,35 @@ export function parseFactBody(body: unknown): FactBody | null {
   const parsed = factBodySchema.safeParse(body);
   if (!parsed.success) return null;
   if (parsed.data.id !== undefined && parseEpisodeId(parsed.data.id) === null) return null;
-  return parsed.data;
+
+  let fromScene: string | undefined;
+  if (parsed.data.fromScene !== undefined) {
+    const trimmed = parsed.data.fromScene.trim();
+    if (!sceneNumberPattern.test(trimmed)) return null;
+    fromScene = trimmed;
+  }
+
+  let untilScene: string | null | undefined;
+  if (parsed.data.untilScene !== undefined) {
+    if (parsed.data.untilScene === null || parsed.data.untilScene.trim() === "") {
+      untilScene = null;
+    } else {
+      const trimmed = parsed.data.untilScene.trim();
+      if (!sceneNumberPattern.test(trimmed)) return null;
+      untilScene = trimmed;
+    }
+  }
+
+  if (parsed.data.stillTrue && typeof untilScene === "string") return null;
+  return {
+    ...(parsed.data.id === undefined ? {} : { id: parsed.data.id }),
+    kind: parsed.data.kind,
+    subject: parsed.data.subject,
+    statement: parsed.data.statement,
+    stillTrue: parsed.data.stillTrue,
+    ...(fromScene === undefined ? {} : { fromScene }),
+    ...(untilScene === undefined ? {} : { untilScene }),
+  };
 }
 
 export function isFactKind(value: unknown): value is FactKind {
@@ -37,6 +68,8 @@ export function mapFactRow(row: unknown): Fact | null {
     statement?: unknown;
     still_true?: unknown;
     source_episode_id?: unknown;
+    from_scene?: unknown;
+    until_scene?: unknown;
   };
   if (typeof record.id !== "string" || record.id.length === 0) return null;
   if (typeof record.episode_id !== "string") return null;
@@ -45,6 +78,15 @@ export function mapFactRow(row: unknown): Fact | null {
   if (typeof record.statement !== "string") return null;
   if (typeof record.still_true !== "boolean") return null;
   if (typeof record.source_episode_id !== "string") return null;
+  if (typeof record.from_scene !== "string" || !sceneNumberPattern.test(record.from_scene)) return null;
+  if (
+    !(
+      record.until_scene === null ||
+      (typeof record.until_scene === "string" && sceneNumberPattern.test(record.until_scene))
+    )
+  ) {
+    return null;
+  }
   return {
     id: record.id,
     episodeId: record.episode_id,
@@ -53,6 +95,8 @@ export function mapFactRow(row: unknown): Fact | null {
     statement: record.statement,
     stillTrue: record.still_true,
     sourceEpisodeId: record.source_episode_id,
+    fromScene: record.from_scene,
+    untilScene: record.until_scene,
   };
 }
 
@@ -66,6 +110,8 @@ export function mapFactJson(row: unknown): Fact | null {
     statement?: unknown;
     stillTrue?: unknown;
     sourceEpisodeId?: unknown;
+    fromScene?: unknown;
+    untilScene?: unknown;
   };
   if (typeof record.id !== "string" || record.id.length === 0) return null;
   if (typeof record.episodeId !== "string") return null;
@@ -74,6 +120,15 @@ export function mapFactJson(row: unknown): Fact | null {
   if (typeof record.statement !== "string") return null;
   if (typeof record.stillTrue !== "boolean") return null;
   if (typeof record.sourceEpisodeId !== "string") return null;
+  if (typeof record.fromScene !== "string" || !sceneNumberPattern.test(record.fromScene)) return null;
+  if (
+    !(
+      record.untilScene === null ||
+      (typeof record.untilScene === "string" && sceneNumberPattern.test(record.untilScene))
+    )
+  ) {
+    return null;
+  }
   return {
     id: record.id,
     episodeId: record.episodeId,
@@ -82,6 +137,8 @@ export function mapFactJson(row: unknown): Fact | null {
     statement: record.statement,
     stillTrue: record.stillTrue,
     sourceEpisodeId: record.sourceEpisodeId,
+    fromScene: record.fromScene,
+    untilScene: record.untilScene,
   };
 }
 

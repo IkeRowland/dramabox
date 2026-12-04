@@ -43,6 +43,11 @@ test("lock errors use the published sentences", () => {
     code: "validation",
     message: reversalRepeatMessage("hidden identity"),
   });
+  expect(mapLockRpcError("scene_number_used")).toEqual({
+    status: 409,
+    code: "validation",
+    message: "That scene number is already used.",
+  });
   expect(mapLockRpcError("reversal_repeat\n")).toBeNull();
   expect(mapLockRpcError("reversal_repeat\n   ")).toBeNull();
 });

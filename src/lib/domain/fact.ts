@@ -8,4 +8,6 @@ export interface Fact {
   statement: string;
   stillTrue: boolean;
   sourceEpisodeId: string;
+  fromScene: string;
+  untilScene: string | null;
 }

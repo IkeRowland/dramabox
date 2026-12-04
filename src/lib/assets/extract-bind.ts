@@ -1,6 +1,7 @@
 import type { ExtractKind } from "../domain/job";
 import type { Fact } from "../domain/fact";
 import { sortFacts } from "../facts/rewrite-prompt";
+import { spanCoversScene } from "../facts/span";
 import type { AppliedFakeRewrite, FakeMuapiResult } from "../jobs/muapi-result";
 
 const sceneDot = " \u00B7 ";
@@ -11,7 +12,25 @@ const unbilledReason = "MuAPI did not charge this extraction.";
 const belowCostReason = "The extraction price does not clear the provider cost.";
 
 const characterKeys = ["Character", "Role", "Appearance", "Styling"] as const;
-const sceneKeys = ["Scene", "Time", "Description", "Lighting"] as const;
+const sceneKeys = [
+  "Scene",
+  "Time",
+  "Description",
+  "Lighting",
+  "Place",
+  "Light",
+  "Ground",
+  "Movement",
+  "Distinguish",
+  "Site",
+  "Kind",
+  "Materials",
+  "Condition",
+  "Side",
+] as const;
+const siteKinds = new Set(["home", "public"]);
+const interiorCues = ["cooking", "parlor", "bedroom"] as const;
+const exteriorCues = ["gate", "street"] as const;
 const propKeys = ["Prop", "Type", "Description", "Rank"] as const;
 
 export type CharacterBlock = {
@@ -20,6 +39,8 @@ export type CharacterBlock = {
   role: "protagonist" | "supporting" | "extra";
   appearance: string;
   styling: string;
+  speechNote: string;
+  speechSample: string;
 };
 
 export type SceneBlock = {
@@ -28,6 +49,16 @@ export type SceneBlock = {
   time: string;
   description: string;
   lighting: string;
+  place: string;
+  light: string;
+  ground: string;
+  movement: string;
+  distinguish: string;
+  site: string;
+  siteKind: "home" | "public";
+  materials: string;
+  condition: string;
+  side: "interior" | "exterior" | "";
 };
 
 export type PropBlock = {
@@ -82,6 +113,26 @@ export function sceneMatchKey(location: string, time: string): string {
   return `${collapseSpace(location)}\n${collapseSpace(time)}`;
 }
 
+function headingToken(location: string): string {
+  return /^([A-Za-z]+)/.exec(location.trim())?.[1]?.toUpperCase() ?? "";
+}
+
+function hasCue(text: string, cue: string): boolean {
+  return new RegExp(`\\b${cue}\\b`, "i").test(text);
+}
+
+export function sceneSide(location: string, description: string): "interior" | "exterior" | null {
+  const token = headingToken(location);
+  if (token === "INT") return "interior";
+  if (token === "EXT") return "exterior";
+  const text = `${location}\n${description}`;
+  const interior = interiorCues.some((cue) => hasCue(text, cue));
+  const exterior = hasCue(text, "compound yard") || exteriorCues.some((cue) => hasCue(text, cue));
+  if (interior === exterior) return null;
+  if (interior) return "interior";
+  return "exterior";
+}
+
 export function storedSceneName(location: string, time: string): string {
   return `${location.trim()}${sceneDot}${time.trim()}`;
 }
@@ -112,6 +163,14 @@ function splitBlocks(outputText: string): string[][] {
   return blocks;
 }
 
+function readListed(line: string, key: string, allowEmpty: boolean): string | null {
+  const prefix = `${key}:`;
+  if (!line.startsWith(prefix)) return null;
+  const value = line.slice(prefix.length).trim();
+  if (value === "" && !allowEmpty) return null;
+  return value;
+}
+
 function valuesFor(lines: readonly string[], keys: readonly string[]): string[] | null {
   if (lines.length !== keys.length) return null;
   const values: string[] = [];
@@ -134,26 +193,94 @@ function collapseLater<T>(items: readonly T[], keyOf: (item: T) => string): T[] 
   return kept;
 }
 
+function oneLine(value: string): string {
+  return value.trim().replace(/\s+/g, " ");
+}
+
 function parseCharacter(lines: readonly string[]): CharacterBlock | null {
-  const values = valuesFor(lines, characterKeys);
-  if (!values) return null;
+  const withSpeech = lines.length === characterKeys.length + 2;
+  if (lines.length !== characterKeys.length && !withSpeech) return null;
+  const keys = withSpeech ? [...characterKeys, "Note", "Sample"] : [...characterKeys];
+  const values: string[] = [];
+  for (let index = 0; index < keys.length; index += 1) {
+    const key = keys[index] ?? "";
+    const allowEmpty = key === "Note" || key === "Sample";
+    const value = allowEmpty ? readListed(lines[index] ?? "", key, true) : readValue(lines[index] ?? "", key);
+    if (value === null) return null;
+    values.push(value);
+  }
   const name = canonicalName(values[0] ?? "");
   const role = values[1] ?? "";
   const appearance = values[2] ?? "";
   const styling = values[3] ?? "";
   if (name === "" || !roles.has(role)) return null;
-  return { kind: "character", name, role: role as CharacterBlock["role"], appearance, styling };
+  return {
+    kind: "character",
+    name,
+    role: role as CharacterBlock["role"],
+    appearance,
+    styling,
+    speechNote: oneLine(values[4] ?? ""),
+    speechSample: oneLine(values[5] ?? ""),
+  };
 }
 
 function parseScene(lines: readonly string[]): SceneBlock | null {
-  const values = valuesFor(lines, sceneKeys);
-  if (!values) return null;
+  if (lines.length !== sceneKeys.length) return null;
+  const values: string[] = [];
+  for (let index = 0; index < sceneKeys.length; index += 1) {
+    const key = sceneKeys[index] ?? "";
+    const value = readListed(lines[index] ?? "", key, key === "Materials");
+    if (value === null) return null;
+    values.push(value);
+  }
   const location = (values[0] ?? "").trim();
   const time = (values[1] ?? "").trim();
   const description = values[2] ?? "";
   const lighting = values[3] ?? "";
-  if (location === "" || time === "" || description === "" || lighting === "") return null;
-  return { kind: "scene", location, time, description, lighting };
+  const place = (values[4] ?? "").trim();
+  const light = (values[5] ?? "").trim();
+  const ground = (values[6] ?? "").trim();
+  const movement = (values[7] ?? "").trim();
+  const distinguish = (values[8] ?? "").trim();
+  const site = (values[9] ?? "").trim();
+  const siteKind = (values[10] ?? "").trim().toLowerCase();
+  const materials = (values[11] ?? "").trim();
+  const condition = (values[12] ?? "").trim();
+  if (
+    location === "" ||
+    time === "" ||
+    description === "" ||
+    lighting === "" ||
+    place === "" ||
+    light === "" ||
+    ground === "" ||
+    movement === "" ||
+    distinguish === "" ||
+    site === "" ||
+    !siteKinds.has(siteKind) ||
+    condition === ""
+  ) {
+    return null;
+  }
+  const side = sceneSide(location, description) ?? "";
+  return {
+    kind: "scene",
+    location,
+    time,
+    description,
+    lighting,
+    place,
+    light,
+    ground,
+    movement,
+    distinguish,
+    site,
+    siteKind: siteKind as SceneBlock["siteKind"],
+    materials,
+    condition,
+    side,
+  };
 }
 
 function parseProp(lines: readonly string[]): PropBlock | null {
@@ -229,7 +356,13 @@ function writeFor(kind: ExtractKind, block: ExtractBlock, existing: readonly Exi
       assetId: match ? match.id : null,
       kind: "character",
       name: block.name,
-      facts: { role: block.role, appearance: block.appearance, styling: block.styling },
+      facts: {
+        role: block.role,
+        appearance: block.appearance,
+        styling: block.styling,
+        speech_note: block.speechNote,
+        speech_sample: block.speechSample,
+      },
     };
   }
   if (block.kind === "scene") {
@@ -244,6 +377,16 @@ function writeFor(kind: ExtractKind, block: ExtractBlock, existing: readonly Exi
         time: block.time,
         description: block.description,
         lighting: block.lighting,
+        place: block.place,
+        light: block.light,
+        ground: block.ground,
+        movement: block.movement,
+        distinguish: block.distinguish,
+        site: block.site,
+        kind: block.siteKind,
+        materials: block.materials,
+        condition: block.condition,
+        side: block.side,
       },
     };
   }
@@ -265,7 +408,11 @@ function firstClash(
   if (kind === "scene") return null;
   const factKind = kind === "character" ? "wardrobe" : "prop";
   const text = kind === "character" ? (write.facts.styling ?? "") : (write.facts.description ?? "");
-  const still = sortFacts(facts.filter((fact) => fact.stillTrue && fact.kind === factKind && fact.subject === write.name));
+  const still = sortFacts(
+    facts.filter(
+      (fact) => spanCoversScene(fact) && fact.kind === factKind && fact.subject === write.name,
+    ),
+  );
   for (const fact of still) {
     if (!text.includes(fact.statement)) {
       return { subject: fact.subject, statement: fact.statement };
@@ -279,7 +426,7 @@ function factToAdd(kind: ExtractKind, write: ExtractWrite, facts: readonly Fact[
     const styling = write.facts.styling ?? "";
     if (styling === "") return null;
     const hasWardrobe = facts.some(
-      (fact) => fact.stillTrue && fact.kind === "wardrobe" && fact.subject === write.name,
+      (fact) => spanCoversScene(fact) && fact.kind === "wardrobe" && fact.subject === write.name,
     );
     if (hasWardrobe) return null;
     return { kind: "wardrobe", subject: write.name, statement: styling };
@@ -287,7 +434,9 @@ function factToAdd(kind: ExtractKind, write: ExtractWrite, facts: readonly Fact[
   if (kind === "prop") {
     const description = write.facts.description ?? "";
     if (description === "") return null;
-    const hasProp = facts.some((fact) => fact.stillTrue && fact.kind === "prop" && fact.subject === write.name);
+    const hasProp = facts.some(
+      (fact) => spanCoversScene(fact) && fact.kind === "prop" && fact.subject === write.name,
+    );
     if (hasProp) return null;
     return { kind: "prop", subject: write.name, statement: description };
   }

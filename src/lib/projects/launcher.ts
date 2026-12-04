@@ -27,16 +27,35 @@ export type LauncherProject = {
   status: LauncherStatus;
 };
 
+export type StyleRole = "style" | "light" | "camera";
+
+export type StylePicture = {
+  role: StyleRole;
+  src: string;
+};
+
 export type StylePreset = {
   id: string;
   name: string;
   promptFragment: string;
+  lookLine: string;
+  description: string;
+  pictures: StylePicture[];
 };
+
+const styleRoleOrder: StyleRole[] = ["style", "light", "camera"];
+
+export function stylePictureSrc(styleId: string, role: StyleRole): string {
+  return `/api/visual-styles/${styleId}/pictures/${role}`;
+}
+
+function isStyleRole(value: string): value is StyleRole {
+  return value === "style" || value === "light" || value === "camera";
+}
 
 export type CreateProjectBody = {
   name: string;
-  visualStyleName: string;
-  promptFragment: string;
+  visualStyleId: string;
   aspectRatio: AspectRatio;
 };
 
@@ -267,19 +286,24 @@ export function activeStylePresets(rows: unknown): StylePreset[] {
       id?: unknown;
       name?: unknown;
       prompt_fragment?: unknown;
+      look_line?: unknown;
+      description?: unknown;
       position?: unknown;
       retired_at?: unknown;
     };
     if (record.retired_at != null) continue;
     if (typeof record.id !== "string") continue;
     if (typeof record.name !== "string" || record.name.trim() === "") continue;
-    if (typeof record.prompt_fragment !== "string" || record.prompt_fragment.trim() === "") {
-      continue;
-    }
+    if (typeof record.prompt_fragment !== "string") continue;
+    const lookLine = typeof record.look_line === "string" ? record.look_line.trim() : "";
+    const description = typeof record.description === "string" ? record.description.trim() : "";
     parsed.push({
       id: record.id,
       name: record.name,
-      promptFragment: record.prompt_fragment,
+      promptFragment: record.prompt_fragment.trim(),
+      lookLine,
+      description,
+      pictures: [],
       position: typeof record.position === "number" ? record.position : null,
     });
   }
@@ -294,7 +318,41 @@ export function activeStylePresets(rows: unknown): StylePreset[] {
     return left.name.localeCompare(right.name, undefined, { sensitivity: "base" });
   });
 
-  return parsed.map(({ id, name, promptFragment }) => ({ id, name, promptFragment }));
+  return parsed.map(({ id, name, promptFragment, lookLine, description, pictures }) => ({
+    id,
+    name,
+    promptFragment,
+    lookLine,
+    description,
+    pictures,
+  }));
+}
+
+export function withStylePictures(presets: StylePreset[], rows: unknown): StylePreset[] {
+  const byStyle = new Map<string, StylePicture[]>();
+  for (const row of rowsOf(rows)) {
+    if (!row || typeof row !== "object") continue;
+    const record = row as {
+      style_id?: unknown;
+      origin?: unknown;
+      kind?: unknown;
+      role?: unknown;
+    };
+    if (record.origin !== "generated" || record.kind !== "image") continue;
+    if (typeof record.style_id !== "string" || typeof record.role !== "string") continue;
+    if (!isStyleRole(record.role)) continue;
+    const pictures = byStyle.get(record.style_id) ?? [];
+    if (pictures.some((picture) => picture.role === record.role)) continue;
+    pictures.push({ role: record.role, src: stylePictureSrc(record.style_id, record.role) });
+    byStyle.set(record.style_id, pictures);
+  }
+
+  return presets.map((preset) => ({
+    ...preset,
+    pictures: (byStyle.get(preset.id) ?? []).sort(
+      (left, right) => styleRoleOrder.indexOf(left.role) - styleRoleOrder.indexOf(right.role),
+    ),
+  }));
 }
 
 export function canCreateProject(name: string, style: StylePreset | null): boolean {
@@ -314,8 +372,7 @@ export function buildCreateProjectBody(input: {
 }): CreateProjectBody {
   return {
     name: input.name.trim(),
-    visualStyleName: input.style.name,
-    promptFragment: input.style.promptFragment,
+    visualStyleId: input.style.id,
     aspectRatio: input.aspectRatio,
   };
 }

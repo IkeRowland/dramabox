@@ -166,6 +166,7 @@ test("a locked card shows the stored prompt and can build one still prompt", () 
 
   expect(html).toContain("Ink wash. A front-face close-up.");
   expect(html).toContain(buildPromptLabel);
+  expect(html).not.toContain('data-open-blank="hair"');
   expect(buttonWith(html, buildPromptLabel)).not.toContain('aria-disabled="true"');
   expect(buttonWith(html, generateAssetLabel)).toContain('aria-disabled="true"');
   expect(buttonWith(html, uploadAssetLabel)).toContain('aria-disabled="true"');
@@ -184,6 +185,46 @@ test("a locked card shows the stored prompt and can build one still prompt", () 
   expect(building).toContain(buildingPromptStatus);
   expect(buildingPromptStatus).toBe("Building the still prompt.");
   expect(buttonWith(building, buildPromptLabel)).toContain('aria-disabled="true"');
+
+  const withBlank = renderToStaticMarkup(
+    createElement(AssetProduction, {
+      scriptLocked: true,
+      projectId: "project-1",
+      episodeId: "episode-1",
+      assets: [asset],
+      openBlanks: [{ id: "blank-1", assetId: "asset-1", field: "hair" }],
+    }),
+  );
+  const appearanceAt = withBlank.indexOf("A narrow face.");
+  const blankAt = withBlank.indexOf('data-open-blank="hair"');
+  expect(appearanceAt).toBeGreaterThan(-1);
+  expect(blankAt).toBeGreaterThan(appearanceAt);
+  expect(withBlank).toContain(">hair<");
+  expect(withBlank).toContain('data-character-speech');
+  expect(withBlank).toContain("Speech note");
+  expect(withBlank).toContain(">Sample<");
+  expect(withBlank.indexOf('data-open-blank="hair"')).toBeGreaterThan(withBlank.indexOf("data-character-speech"));
+});
+
+test("a scene card does not show a speech note", () => {
+  const html = renderToStaticMarkup(
+    createElement(AssetProduction, {
+      scriptLocked: true,
+      projectId: "project-1",
+      episodeId: "episode-1",
+      assets: [
+        {
+          id: "scene-1",
+          kind: "scene",
+          name: "Room · Dusk",
+          facts: { location: "Room", time: "Dusk", description: "An empty room.", lighting: "Low" },
+          prompt: "",
+        },
+      ],
+    }),
+  );
+  expect(html).not.toContain("data-character-speech");
+  expect(html).not.toContain("Speech note");
 });
 
 test("asset routes paint the groups and do not start extraction", () => {

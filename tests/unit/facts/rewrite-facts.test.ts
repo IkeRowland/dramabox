@@ -26,6 +26,13 @@ function fact(overrides: Partial<Fact> = {}): Fact {
     stillTrue: true,
     sourceEpisodeId: "22222222-2222-4222-8222-222222222222",
     ...overrides,
+    fromScene: overrides.fromScene ?? "S01",
+    untilScene:
+      overrides.untilScene === undefined
+        ? (overrides.stillTrue ?? true)
+          ? null
+          : (overrides.fromScene ?? "S01")
+        : overrides.untilScene,
   };
 }
 
@@ -36,7 +43,7 @@ const shootingScriptFormat = [
   "The time of day is a specific period, such as dusk or late night.",
   "Action is what a viewer can see.",
   "Write no shot size, angle, or camera move.",
-  "Dialogue is CharacterName: (state) line.",
+  "Dialogue is CharacterName: (state) line. A voice from outside the scene is Name (V.O.): line. A voice outside the frame is Name (O.S.): line. A voice on a call is Name (phone): line. A performance word may follow the mark. Thought stays an action.",
   "Turn inner thought into an action, an expression, or a narration line.",
   "Each scene plays for about 30 to 60 seconds.",
   "Keep the plot and the character relationships in the raw text.",

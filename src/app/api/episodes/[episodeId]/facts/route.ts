@@ -111,7 +111,9 @@ export async function GET(
 
   const read = await opened.supabase
     .from("facts")
-    .select("id, episode_id, kind, subject, statement, still_true, source_episode_id")
+    .select(
+      "id, episode_id, kind, subject, statement, still_true, source_episode_id, from_scene, until_scene",
+    )
     .eq("episode_id", opened.episodeId)
     .eq("organization_id", opened.organizationId);
 
@@ -156,6 +158,8 @@ export async function PUT(
     subject: parsed.subject,
     statement: parsed.statement,
     still_true: parsed.stillTrue,
+    from_scene: parsed.fromScene ?? null,
+    until_scene: parsed.untilScene === undefined ? null : parsed.untilScene,
   });
 
   if (saved.error) {

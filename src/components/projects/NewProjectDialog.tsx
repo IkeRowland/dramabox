@@ -134,7 +134,7 @@ export function NewProjectDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={subtitleId}
-        className="flex w-[440px] max-w-full flex-col gap-5 rounded-dialog border border-border bg-raised p-6 shadow-card"
+        className="flex w-[440px] max-w-full flex-col gap-5 rounded-dialog border border-border bg-raised p-6 shadow-card md:w-[520px]"
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="flex items-start gap-3">
@@ -191,8 +191,36 @@ export function NewProjectDialog({
                 </option>
               ))}
             </select>
-            <span id={styleHelpId} className="text-xs font-normal break-words text-text-muted">
-              {selected ? selected.promptFragment : launcherCopy.noStyles}
+            <span id={styleHelpId} className="flex flex-col gap-2 text-xs font-normal break-words text-text-muted">
+              {selected ? (
+                <>
+                  {selected.lookLine.trim() !== "" ? <span>{selected.lookLine}</span> : null}
+                  <span>
+                    {selected.description.trim() === ""
+                      ? "Description not ready."
+                      : selected.description}
+                  </span>
+                  {selected.pictures.length === 0 ? (
+                    <span>Pictures not ready.</span>
+                  ) : (
+                    <span className="flex gap-2">
+                      {selected.pictures.map((picture) => (
+                        <img
+                          key={picture.role}
+                          src={picture.src}
+                          alt={picture.role === "style" ? "Style" : picture.role === "light" ? "Light" : "Camera"}
+                          className="h-16 w-16 rounded-small bg-canvas object-cover"
+                        />
+                      ))}
+                    </span>
+                  )}
+                  <span>
+                    Prompt {selected.promptFragment}
+                  </span>
+                </>
+              ) : (
+                launcherCopy.noStyles
+              )}
             </span>
           </label>
 

@@ -241,12 +241,22 @@ test.skipIf(missing.length > 0)(
     expect(namedAfter.error).toBeNull();
     expect(namedAfter.data ?? []).toHaveLength(1);
 
-    const projectCreated = await member.client.rpc("create_project", {
-      name: `Story 2.8 ${suffix}`,
-      aspect_ratio: "16:9",
-      visual_style_name: `Ink wash ${suffix}`,
-      prompt_fragment: `flat ink wash, no text, ${suffix}`,
-    });
+    const styleName = `Ink wash ${suffix}`;
+    let styleId = "";
+    try {
+      const addedStyle = await owner.client.rpc("add_visual_style", {
+        name: styleName,
+        prompt_fragment: `flat ink wash, no text, ${suffix}`,
+      });
+      expect(addedStyle.error).toBeNull();
+      expect(typeof addedStyle.data).toBe("string");
+      styleId = addedStyle.data as string;
+
+      const projectCreated = await member.client.rpc("create_project", {
+        name: `Story 2.8 ${suffix}`,
+        aspect_ratio: "16:9",
+        visual_style_id: styleId,
+      });
     expect(projectCreated.error).toBeNull();
     expect(typeof projectCreated.data).toBe("string");
     const projectId = projectCreated.data as string;
@@ -377,6 +387,25 @@ test.skipIf(missing.length > 0)(
       debitsBefore,
     );
     expect(await countExact(member.client, "jobs", project.organization_id)).toBe(jobsBefore);
+    } finally {
+      if (styleId !== "") {
+        const retired = await owner.client.rpc("retire_visual_style", { style_id: styleId });
+        if (retired.error) {
+          throw new Error(retired.error.message);
+        }
+        const activeStyles = await owner.client
+          .from("visual_styles")
+          .select("id")
+          .eq("name", styleName)
+          .is("retired_at", null);
+        if (activeStyles.error) {
+          throw new Error(activeStyles.error.message);
+        }
+        if ((activeStyles.data ?? []).length > 0) {
+          throw new Error(`active style left behind: ${styleName}`);
+        }
+      }
+    }
   },
   60_000,
 );

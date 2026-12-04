@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import {
   addEpisodeLabel,
+  durationFromTargetSeconds,
   durationLine,
   episodeCardStatus,
   episodeResolutions,
@@ -9,6 +10,7 @@ import {
   mergeLine,
   nextEpisodePosition,
   positionLabel,
+  readTargetSeconds,
   resolutionLabel,
   scriptLine,
   setEpisodeResolutionSchema,
@@ -30,6 +32,13 @@ test("script, merge, and duration lines follow stored values", () => {
   expect(durationLine(undefined)).toBe("—");
   expect(durationLine("  ")).toBe("—");
   expect(durationLine("24m")).toBe("24m");
+  expect(readTargetSeconds(null)).toBeNull();
+  expect(readTargetSeconds(0)).toBeNull();
+  expect(readTargetSeconds(90)).toBe(90);
+  expect(durationFromTargetSeconds(null)).toBeNull();
+  expect(durationFromTargetSeconds(90)).toBe("90s");
+  expect(durationLine(durationFromTargetSeconds(null))).toBe("—");
+  expect(durationLine(durationFromTargetSeconds(90))).toBe("90s");
 });
 
 test("a merge exists only when a merge job succeeded", () => {

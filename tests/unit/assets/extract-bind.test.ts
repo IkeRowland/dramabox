@@ -3,16 +3,25 @@ import {
   bindExtraction,
   canonicalName,
   parseExtractBlocks,
+  sceneSide,
   storedSceneName,
 } from "../../../src/lib/assets/extract-bind";
 import type { Fact } from "../../../src/lib/domain/fact";
 
-function fact(partial: Pick<Fact, "kind" | "subject" | "statement" | "stillTrue">): Fact {
+function fact(
+  partial: Pick<Fact, "kind" | "subject" | "statement" | "stillTrue"> &
+    Partial<Pick<Fact, "fromScene" | "untilScene">>,
+): Fact {
+  const fromScene = partial.fromScene ?? "S01";
+  const untilScene =
+    partial.untilScene === undefined ? (partial.stillTrue ? null : fromScene) : partial.untilScene;
   return {
     id: `${partial.kind}-${partial.stillTrue}-${partial.subject}`,
     episodeId: "episode-1",
     sourceEpisodeId: "episode-1",
     ...partial,
+    fromScene,
+    untilScene,
   };
 }
 
@@ -50,12 +59,37 @@ test("a parenthetical alias binds the existing character", () => {
         role: "protagonist",
         appearance: "A calm face.",
         styling: "Ada wears a grey coat.",
+        speech_note: "",
+        speech_sample: "",
       },
     },
   ]);
   expect(bound.contradiction).toBeNull();
   expect(coat.statement).toBe("Ada wears a grey coat.");
   expect(coat.stillTrue).toBe(true);
+});
+
+test("a character sample is stored and a four-line block leaves speech empty", () => {
+  const parsed = parseExtractBlocks(
+    "character",
+    [
+      "Character: Ada",
+      "Role: protagonist",
+      "Appearance: A young woman with black hair and a lean build.",
+      "Styling: A grey coat.",
+      "Note: Short sentences.",
+      "Sample: I said leave it.",
+      "",
+      "Character: Bea",
+      "Role: supporting",
+      "Appearance: A young woman with black hair and a lean build.",
+      "Styling: A grey coat.",
+    ].join("\n"),
+  );
+  const bound = bindExtraction("character", parsed, [], []);
+  expect(bound.writes.map((write) => write.facts.speech_sample)).toEqual(["I said leave it.", ""]);
+  expect(bound.writes.map((write) => write.facts.speech_note)).toEqual(["Short sentences.", ""]);
+  expect(bound.writes[0]?.facts.speech_sample).toBe("I said leave it.");
 });
 
 test("a casual cup is not saved", () => {
@@ -121,16 +155,35 @@ test("four ranked props keep the three lowest ranks", () => {
   expect(parsed.map((block) => ("name" in block ? block.name : ""))).toEqual(["Lamp", "Key", "Letter"]);
 });
 
+function sceneBlock(fields: {
+  location?: string;
+  time?: string;
+  description?: string;
+  site?: string;
+  kind?: string;
+  materials?: string;
+  sideLine?: string;
+}): string {
+  return [
+    `Scene: ${fields.location ?? "Room"}`,
+    `Time: ${fields.time ?? "Dusk"}`,
+    `Description: ${fields.description ?? "An empty stone room."}`,
+    "Lighting: Low sun.",
+    "Place: Lagos",
+    "Light: hard noon",
+    "Ground: red dust",
+    "Movement: people walk",
+    "Distinguish: the lagoon stays",
+    `Site: ${fields.site ?? "Ada's home"}`,
+    `Kind: ${fields.kind ?? "home"}`,
+    `Materials: ${fields.materials ?? "white walls"}`,
+    "Condition: kept",
+    `Side: ${fields.sideLine ?? "interior"}`,
+  ].join("\n");
+}
+
 test("the same place and time reuse the scene", () => {
-  const parsed = parseExtractBlocks(
-    "scene",
-    [
-      "Scene: Room",
-      "Time: Dusk",
-      "Description: An empty stone room.",
-      "Lighting: Low sun.",
-    ].join("\n"),
-  );
+  const parsed = parseExtractBlocks("scene", sceneBlock({}));
   const bound = bindExtraction(
     "scene",
     parsed,
@@ -156,9 +209,90 @@ test("the same place and time reuse the scene", () => {
         time: "Dusk",
         description: "An empty stone room.",
         lighting: "Low sun.",
+        place: "Lagos",
+        light: "hard noon",
+        ground: "red dust",
+        movement: "people walk",
+        distinguish: "the lagoon stays",
+        site: "Ada's home",
+        kind: "home",
+        materials: "white walls",
+        condition: "kept",
+        side: "",
       },
     },
   ]);
   expect(bound.addedFacts).toEqual([]);
   expect(storedSceneName("Room", "Dusk")).toBe("Room \u00B7 Dusk");
+});
+
+test("a heading token sets the side, and a shared site name stays on both rooms", () => {
+  expect(sceneSide("INT. The gate", "An empty gate.")).toBe("interior");
+  expect(sceneSide("EXT. Mary's compound", "The frontage is empty.")).toBe("exterior");
+  expect(sceneSide("Mary's parlor", "The room is empty.")).toBe("interior");
+  expect(sceneSide("The kitchen", "Cooking continues.")).toBe("interior");
+  expect(sceneSide("The lane", "A compound yard.")).toBe("exterior");
+  expect(sceneSide("Mary's parlor gate", "The room is empty.")).toBeNull();
+  expect(sceneSide("The hall", "An empty stone room.")).toBeNull();
+
+  const parsed = parseExtractBlocks(
+    "scene",
+    [
+      sceneBlock({
+        location: "INT. Mary's parlor",
+        time: "Day",
+        description: "An empty parlor.",
+        site: "Mary's home",
+        materials: "teak panels",
+      }),
+      "",
+      sceneBlock({
+        location: "EXT. Mary's gate",
+        time: "Day",
+        description: "An empty gate.",
+        site: "mary's home",
+        materials: "teak panels",
+        sideLine: "interior",
+      }),
+      "",
+      sceneBlock({
+        location: "INT. Mary's parlor",
+        time: "Night",
+        description: "An empty parlor.",
+        site: "Mary's home",
+        materials: "paint that must not replace",
+      }),
+      "",
+      sceneBlock({
+        location: "The parlor gate",
+        time: "Day",
+        description: "Both readings fit.",
+        site: "Ada's flat",
+        kind: "castle",
+      }),
+    ].join("\n"),
+  );
+  expect(parsed.map((block) => ("location" in block ? `${block.location}|${block.side}` : ""))).toEqual([
+    "INT. Mary's parlor|interior",
+    "EXT. Mary's gate|exterior",
+    "INT. Mary's parlor|interior",
+  ]);
+  const bound = bindExtraction("scene", parsed, [], []);
+  expect(bound.writes.map((write) => write.facts.site)).toEqual(["Mary's home", "mary's home", "Mary's home"]);
+  expect(bound.writes.map((write) => write.facts.side)).toEqual(["interior", "exterior", "interior"]);
+  expect(bound.writes[1]?.facts.side).toBe("exterior");
+  expect(bound.writes.map((write) => `${write.facts.location}|${write.facts.time}`)).toEqual([
+    "INT. Mary's parlor|Day",
+    "EXT. Mary's gate|Day",
+    "INT. Mary's parlor|Night",
+  ]);
+});
+
+test("a scene with no materials still binds, and the materials stay empty", () => {
+  const parsed = parseExtractBlocks("scene", sceneBlock({ materials: "" }));
+  expect(parsed).toHaveLength(1);
+  const bound = bindExtraction("scene", parsed, [], []);
+  expect(bound.writes[0]?.facts.materials).toBe("");
+  expect(bound.writes[0]?.facts.condition).toBe("kept");
+  expect(bound.writes[0]?.facts.place).toBe("Lagos");
 });

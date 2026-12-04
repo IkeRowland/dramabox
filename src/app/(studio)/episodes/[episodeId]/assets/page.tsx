@@ -4,7 +4,7 @@ import { BlockedRow } from "../../../../../components/studio/BlockedRow";
 import { StudioShell } from "../../../../../components/studio/StudioShell";
 import { stageBlocks } from "../../../../../components/studio/stage-blocks";
 import { SuspendedAccount } from "../../../../../components/studio/SuspendedAccount";
-import type { LinkedAsset } from "../../../../../lib/assets/production";
+import type { LinkedAsset, OpenBlank, PlaceSummary, SceneSide, SiteSummary } from "../../../../../lib/assets/production";
 import type { ExtractKind } from "../../../../../lib/domain/job";
 import { isStageBlocked } from "../../../../../lib/studio/frame";
 import { createClient } from "../../../../../lib/supabase/server";
@@ -48,6 +48,11 @@ function mapLinked(rows: unknown, organizationId: string, projectId: string): Li
       name: asset.name,
       facts: stringFacts(asset.facts),
       prompt: typeof asset.prompt === "string" ? asset.prompt : "",
+      speechNote: asset.kind === "character" && typeof asset.speech_note === "string" ? asset.speech_note : "",
+      speechSample: asset.kind === "character" && typeof asset.speech_sample === "string" ? asset.speech_sample : "",
+      placeId: asset.kind === "scene" && typeof asset.place_id === "string" ? asset.place_id : null,
+      siteId: asset.kind === "scene" && typeof asset.site_id === "string" ? asset.site_id : null,
+      side: asset.kind === "scene" ? sceneSideValue(asset.side) : null,
     });
   }
   linked.sort((left, right) => {
@@ -96,6 +101,124 @@ function mapExtractJobs(rows: unknown): {
   return { openKinds: extractKinds.filter((kind) => open.has(kind)), contradictions };
 }
 
+function sceneSideValue(value: unknown): SceneSide | null {
+  if (value === "interior" || value === "exterior") return value;
+  return null;
+}
+
+function mapSites(rows: unknown, organizationId: string, projectId: string): SiteSummary[] {
+  if (!Array.isArray(rows)) return [];
+  const sites: SiteSummary[] = [];
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const record = row as {
+      id?: unknown;
+      place_id?: unknown;
+      project_id?: unknown;
+      organization_id?: unknown;
+      name?: unknown;
+      kind?: unknown;
+      materials?: unknown;
+      condition?: unknown;
+    };
+    if (record.organization_id !== organizationId || record.project_id !== projectId) continue;
+    if (record.kind !== "home" && record.kind !== "public") continue;
+    if (
+      typeof record.id !== "string" ||
+      typeof record.place_id !== "string" ||
+      typeof record.name !== "string" ||
+      typeof record.materials !== "string" ||
+      typeof record.condition !== "string"
+    ) {
+      continue;
+    }
+    sites.push({
+      id: record.id,
+      placeId: record.place_id,
+      name: record.name,
+      kind: record.kind,
+      materials: record.materials,
+      condition: record.condition,
+    });
+  }
+  sites.sort((left, right) => {
+    if (left.name < right.name) return -1;
+    if (right.name < left.name) return 1;
+    return 0;
+  });
+  return sites;
+}
+
+function mapPlaces(rows: unknown, organizationId: string, projectId: string): PlaceSummary[] {
+  if (!Array.isArray(rows)) return [];
+  const places: PlaceSummary[] = [];
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const record = row as {
+      id?: unknown;
+      project_id?: unknown;
+      organization_id?: unknown;
+      name?: unknown;
+      light?: unknown;
+      ground?: unknown;
+      movement?: unknown;
+      distinguish?: unknown;
+    };
+    if (record.organization_id !== organizationId || record.project_id !== projectId) continue;
+    if (
+      typeof record.id !== "string" ||
+      typeof record.name !== "string" ||
+      typeof record.light !== "string" ||
+      typeof record.ground !== "string" ||
+      typeof record.movement !== "string" ||
+      typeof record.distinguish !== "string"
+    ) {
+      continue;
+    }
+    places.push({
+      id: record.id,
+      name: record.name,
+      light: record.light,
+      ground: record.ground,
+      movement: record.movement,
+      distinguish: record.distinguish,
+    });
+  }
+  places.sort((left, right) => {
+    if (left.name < right.name) return -1;
+    if (right.name < left.name) return 1;
+    return 0;
+  });
+  return places;
+}
+
+const blankFieldOrder = ["age impression", "hair", "build", "materials"];
+
+function mapOpenBlanks(rows: unknown, assetIds: ReadonlySet<string>): OpenBlank[] {
+  if (!Array.isArray(rows)) return [];
+  const blanks: OpenBlank[] = [];
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const record = row as { id?: unknown; asset_id?: unknown; field?: unknown; status?: unknown };
+    if (record.status !== "open") continue;
+    if (typeof record.id !== "string" || typeof record.asset_id !== "string" || typeof record.field !== "string") {
+      continue;
+    }
+    if (!assetIds.has(record.asset_id)) continue;
+    blanks.push({ id: record.id, assetId: record.asset_id, field: record.field });
+  }
+  blanks.sort((left, right) => {
+    const leftOrder = blankFieldOrder.indexOf(left.field);
+    const rightOrder = blankFieldOrder.indexOf(right.field);
+    const byField = (leftOrder === -1 ? blankFieldOrder.length : leftOrder) - (rightOrder === -1 ? blankFieldOrder.length : rightOrder);
+    if (byField !== 0) return byField;
+    if (left.field < right.field) return -1;
+    if (right.field < left.field) return 1;
+    return 0;
+  });
+  return blanks;
+}
+
 function mapOpenPromptIds(rows: unknown): string[] {
   if (!Array.isArray(rows)) return [];
   const ids: string[] = [];
@@ -138,14 +261,19 @@ async function AssetsStage({
   });
   const block = stageBlocks.assets;
   let assets: LinkedAsset[] = [];
+  let places: PlaceSummary[] = [];
+  let sites: SiteSummary[] = [];
   let openKinds: ExtractKind[] = [];
   let openPromptIds: string[] = [];
+  let openBlanks: OpenBlank[] = [];
   let contradictions: Partial<Record<ExtractKind, string>> = {};
   if (!blocked) {
     const supabase = await createClient();
     const linked = await supabase
       .from("episode_assets")
-      .select("asset_id, assets(id, project_id, organization_id, kind, name, facts, prompt, deleted_at)")
+      .select(
+        "asset_id, assets(id, project_id, organization_id, kind, name, facts, prompt, deleted_at, place_id, site_id, side, speech_note, speech_sample)",
+      )
       .eq("episode_id", episode.id)
       .eq("organization_id", episode.organizationId);
     if (!linked.error) {
@@ -171,6 +299,35 @@ async function AssetsStage({
     if (!promptJobs.error) {
       openPromptIds = mapOpenPromptIds(promptJobs.data);
     }
+    const placeRows = await supabase
+      .from("places")
+      .select("id, project_id, organization_id, name, light, ground, movement, distinguish")
+      .eq("project_id", loaded.season.projectId)
+      .eq("organization_id", episode.organizationId);
+    if (!placeRows.error) {
+      places = mapPlaces(placeRows.data, episode.organizationId, loaded.season.projectId);
+    }
+    const siteRows = await supabase
+      .from("sites")
+      .select("id, place_id, project_id, organization_id, name, kind, materials, condition")
+      .eq("project_id", loaded.season.projectId)
+      .eq("organization_id", episode.organizationId);
+    if (!siteRows.error) {
+      sites = mapSites(siteRows.data, episode.organizationId, loaded.season.projectId);
+    }
+    if (assets.length > 0) {
+      const blankRows = await supabase
+        .from("asset_blanks")
+        .select("id, asset_id, field, status")
+        .eq("status", "open")
+        .in(
+          "asset_id",
+          assets.map((asset) => asset.id),
+        );
+      if (!blankRows.error) {
+        openBlanks = mapOpenBlanks(blankRows.data, new Set(assets.map((asset) => asset.id)));
+      }
+    }
   }
   return (
     <StudioShell
@@ -186,6 +343,9 @@ async function AssetsStage({
         openKinds={openKinds}
         openPromptIds={openPromptIds}
         contradictions={contradictions}
+        places={places}
+        sites={sites}
+        openBlanks={openBlanks}
       >
         {blocked ? (
           <BlockedRow

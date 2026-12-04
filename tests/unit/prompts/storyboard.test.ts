@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { buildShotPrompt, buildStoryboardPrompt } from "../../../src/lib/prompts/build";
+import { buildShotPrompt, buildStoryboardPrompt, buildTransitionPrompt } from "../../../src/lib/prompts/build";
 
 const script = "We leave tonight.";
 const scene = "Office \u00B7 Dusk";
@@ -17,6 +17,15 @@ test("the storyboard request starts with the pack and keeps the format", () => {
   expect(packed).toContain(scene);
   expect(packed).toContain("Letter");
   expect(packed).toContain("8 to 15 seconds");
+  expect(packed).toContain("\nPlate: scene\n");
+  expect(packed).toContain("\nJoin: cut\n");
+  expect(packed).toContain("A segment with no spoken line is B-roll.");
+  expect(packed).toContain("Plate: scene, city, or prop.");
+  expect(packed).toContain("Plate city is a picture of that city with no people and no room.");
+  expect(packed).toContain("Plate prop is the object already in the prop list.");
+  expect(packed).toContain("A dissolve or a match cut is its own segment and names the pictures it joins.");
+  expect(packed).toContain("Add no city, no journey, and no plate the script does not show.");
+  expect(packed).toContain("A cut is the gap between segments. Do not write a segment for a cut.");
   expect(packed).not.toContain("Ink wash");
 
   const empty = buildStoryboardPrompt(script, ["Lin Xiaoyu"], [scene], ["Letter"], "");
@@ -62,4 +71,12 @@ test("video prompt lines meet and stay a view of the picture", () => {
   expect(shortLines[1]).toContain("First picture.");
   expect(shortLines[2].startsWith("6-8 ")).toBe(true);
   expect(shortLines[2]).toContain("Second picture.");
+});
+
+test("a transition prompt names the outgoing picture and the incoming picture", () => {
+  const prompt = buildTransitionPrompt("Traffic fills the road.", "The gate is closed.");
+  expect(prompt).toBe("Traffic fills the road. into The gate is closed.");
+  expect(prompt).not.toContain("Kano");
+  expect(buildTransitionPrompt("   ", "The gate is closed.")).toBe("");
+  expect(buildTransitionPrompt("Traffic fills the road.", "   ")).toBe("");
 });

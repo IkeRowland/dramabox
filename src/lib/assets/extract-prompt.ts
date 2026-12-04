@@ -1,12 +1,17 @@
 import type { ExtractKind } from "../domain/job";
 import type { Fact } from "../domain/fact";
 import { sortFacts } from "../facts/rewrite-prompt";
+import { spanCoversScene } from "../facts/span";
+import { scriptWithoutOmittedScenes } from "../script/revisions";
 
 const characterFormat = [
   "Extract the characters in this episode's script.",
-  "A character stores a name, a role of protagonist, supporting, or extra, an appearance, and styling.",
+  "A character stores a name, a role of protagonist, supporting, or extra, an appearance, styling, a speech note, and one sample line.",
   "Appearance covers age impression, face, physique, and bearing.",
   "Write personality as bearing and expression inside the appearance.",
+  "A speech note is one sentence about rhythm, formality, and habit.",
+  "A sample is one line this person would say.",
+  "Leave Note or Sample blank when the script does not show it.",
   "Include anyone with a line or an important action.",
   "Return one block per character, and no other text.",
   "A block is these lines:",
@@ -14,6 +19,8 @@ const characterFormat = [
   "Role: protagonist",
   "Appearance: text",
   "Styling: text",
+  "Note: text",
+  "Sample: text",
   "A parenthetical alias is the name before the parenthesis. Lin Xiaoyu (protagonist) is Lin Xiaoyu.",
   "Do not invent a person the script does not contain.",
 ].join("\n");
@@ -29,6 +36,21 @@ const sceneFormat = [
   "Time: Dusk",
   "Description: text",
   "Lighting: text",
+  "Place: the city or town this scene is in.",
+  "Light: the daylight or night light of that city.",
+  "Ground: the street, soil, or roofs that separate it from another city.",
+  "Movement: how people and traffic move there.",
+  "Distinguish: one line that keeps this city from being filmed as another.",
+  "Site: the home or the public building this room or facade belongs to.",
+  "Kind: home or public.",
+  "Materials: the surfaces, colors, and objects this site repeats inside and outside.",
+  "Condition: how kept or how worn this site is.",
+  "Side: interior or exterior, from INT or EXT when the heading has it.",
+  "One person's rooms and gate share a site. Another person's home is a different site.",
+  "Do not give two sites the same materials.",
+  "Use Place: unplaced when the script says back home or the capital and more than one city is already possible.",
+  "Do not invent a city the script does not name or clearly imply.",
+  "A city is not a visual style.",
   "Do not invent a place the script does not contain.",
 ].join("\n");
 
@@ -66,10 +88,14 @@ export function extractPrompt(
   script: string,
   existingNames: readonly string[],
   facts: readonly Fact[],
+  sceneNumber?: string | null,
 ): string {
   const names = existingNames.map((name) => name.trim()).filter((name) => name !== "").sort(compareTrimmed);
   const still = sortFacts(
-    facts.filter((fact) => fact.stillTrue && (fact.kind === "wardrobe" || fact.kind === "prop")),
+    facts.filter(
+      (fact) =>
+        (fact.kind === "wardrobe" || fact.kind === "prop") && spanCoversScene(fact, sceneNumber),
+    ),
   );
   const parts = [formatBlocks[kind]];
   if (names.length > 0) {
@@ -82,6 +108,6 @@ export function extractPrompt(
         .join("\n")}`,
     );
   }
-  parts.push(script);
+  parts.push(scriptWithoutOmittedScenes(script));
   return parts.join("\n\n");
 }

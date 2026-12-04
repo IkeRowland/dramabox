@@ -3,13 +3,49 @@ import type { ExtractKind } from "../domain/job";
 export const assetTitle = "Asset production";
 export const readyTotalLabel = "0/0 ready";
 
+export type SceneSide = "interior" | "exterior";
+
 export type LinkedAsset = {
   id: string;
   kind: ExtractKind;
   name: string;
   facts: Record<string, string>;
   prompt: string;
+  speechNote?: string;
+  speechSample?: string;
+  placeId?: string | null;
+  siteId?: string | null;
+  side?: SceneSide | null;
 };
+
+export type PlaceSummary = {
+  id: string;
+  name: string;
+  light: string;
+  ground: string;
+  movement: string;
+  distinguish: string;
+};
+
+export type SiteSummary = {
+  id: string;
+  placeId: string;
+  name: string;
+  kind: "home" | "public";
+  materials: string;
+  condition: string;
+};
+
+export type OpenBlank = {
+  id: string;
+  assetId: string;
+  field: string;
+};
+
+export const whichCityQuestion = "Which city is this?";
+export const insideOutsideQuestion = "Inside or outside?";
+export const insideChoice = "Inside";
+export const outsideChoice = "Outside";
 
 export const buildPromptLabel = "Build prompt";
 export const buildingPromptStatus = "Building the still prompt.";

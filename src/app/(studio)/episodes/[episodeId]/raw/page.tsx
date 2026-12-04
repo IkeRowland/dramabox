@@ -3,7 +3,7 @@ import { ScriptColumn } from "../../../../../components/script/ScriptColumn";
 import { StudioShell } from "../../../../../components/studio/StudioShell";
 import { SuspendedAccount } from "../../../../../components/studio/SuspendedAccount";
 import { EpisodeNotFound } from "../episode-not-found";
-import { loadEpisode } from "../load-episode";
+import { loadEpisode, loadEpisodeBeats } from "../load-episode";
 
 export default function RawPage({
   params,
@@ -27,6 +27,8 @@ async function RawStage({
   if (loaded === "suspended") return <SuspendedAccount />;
   if (!loaded) return <EpisodeNotFound />;
 
+  const beats = await loadEpisodeBeats(loaded.episode.id, loaded.episode.organizationId);
+
   return (
     <StudioShell projectId={loaded.season.projectId} episode={loaded.episode} stagePath="/raw">
       <ScriptColumn
@@ -34,6 +36,9 @@ async function RawStage({
         text={loaded.episode.rawText}
         revision={crypto.randomUUID()}
         episodeId={loaded.episode.id}
+        targetSeconds={loaded.episode.targetSeconds}
+        beatsAccepted={loaded.episode.beatsAcceptedAt !== null}
+        beats={beats}
       />
     </StudioShell>
   );

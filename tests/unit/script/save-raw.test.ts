@@ -57,6 +57,11 @@ test("rpc failures map to the script route status, code, and message", () => {
     code: "validation",
     message: "The script is locked.",
   });
+  expect(mapSaveRawRpcError("scene_number_used")).toEqual({
+    status: 409,
+    code: "validation",
+    message: "That scene number is already used.",
+  });
   expect(mapSaveRawRpcError("raw_empty")).toEqual({
     status: 409,
     code: "validation",

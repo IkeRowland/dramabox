@@ -1,6 +1,6 @@
 export type JobStage =
   | "rewrite" | "extract" | "sheet" | "still" | "motion"
-  | "video" | "voice" | "lipsync" | "ingest" | "merge" | "prompt" | "storyboard";
+  | "video" | "voice" | "lipsync" | "ingest" | "merge" | "prompt" | "storyboard" | "beats";
 
 export type JobStatus =
   | "queued" | "running" | "succeeded" | "failed" | "blocked" | "recoverable";

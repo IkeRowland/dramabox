@@ -3,8 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { ApiError, requireMember } from "../../../../lib/auth/require-member";
+import { spawnSubmit } from "../../../../lib/jobs/spawn-submit";
+import { readReferencePage } from "../../../../lib/prompts/style-page";
 import { normalizeBannedWord } from "../../../../lib/settings/banned-word";
 import { mapPromptPackError, normalizePromptPack } from "../../../../lib/settings/prompt-pack";
+import { storeOwnerReferenceFile } from "../../../../lib/styles/reference-file";
 import { createClient } from "../../../../lib/supabase/server";
 
 const createOrganizationSchema = z.strictObject({
@@ -25,13 +28,35 @@ const themeSchema = z.strictObject({
 
 const addVisualStyleSchema = z.strictObject({
   name: z.string(),
-  promptFragment: z.string(),
+  brief: z.string(),
+  referenceKind: z.string().optional(),
+  referenceRole: z.string().optional(),
+  takeNote: z.string().optional(),
+  leaveNote: z.string().optional(),
+  rightsConfirmed: z.string().optional(),
+  sourceUrl: z.string().optional(),
 });
 
 const editVisualStyleSchema = z.strictObject({
   styleId: z.uuid(),
   name: z.string(),
+  lookLine: z.string(),
+  description: z.string(),
   promptFragment: z.string(),
+});
+
+const developVisualStyleSchema = z.strictObject({
+  styleId: z.uuid(),
+});
+
+const addStyleReferenceSchema = z.strictObject({
+  styleId: z.uuid(),
+  referenceKind: z.string(),
+  referenceRole: z.string(),
+  takeNote: z.string().optional(),
+  leaveNote: z.string().optional(),
+  rightsConfirmed: z.string().optional(),
+  sourceUrl: z.string().optional(),
 });
 
 const moveVisualStyleSchema = z.strictObject({
@@ -73,6 +98,15 @@ export type SettingsActionState = {
 
 function unrecognized(error: z.ZodError): boolean {
   return error.issues.some((issue) => issue.code === "unrecognized_keys");
+}
+
+function textFields(formData: FormData): FormData {
+  const fields = new FormData();
+  for (const [key, value] of formData.entries()) {
+    if (typeof value !== "string" || key.startsWith("$ACTION_")) continue;
+    fields.append(key, value);
+  }
+  return fields;
 }
 
 function readForm<T extends z.ZodType>(
@@ -231,8 +265,35 @@ function mapPreferenceError(message: string): string {
   if (code === "blank_prompt_fragment") {
     return "Enter a prompt fragment.";
   }
+  if (code === "blank_brief") {
+    return "Enter a short brief.";
+  }
   if (code === "style_retired") {
     return "That visual style is retired.";
+  }
+  if (code === "style_not_ready") {
+    return "That visual style is not ready.";
+  }
+  if (code === "style_running") {
+    return "That visual style is already developing.";
+  }
+  if (code === "recoverable") {
+    return "Recover this develop before starting another.";
+  }
+  if (code === "below_cost") {
+    return "The develop price does not clear the provider cost.";
+  }
+  if (code === "balance_insufficient") {
+    return "The sandbox balance cannot cover this develop.";
+  }
+  if (code === "concurrency_cap") {
+    return "Too many jobs are already running.";
+  }
+  if (code === "invalid_reference") {
+    return "That reference could not be saved.";
+  }
+  if (code === "blank_prompt") {
+    return "The develop result was blank.";
   }
   if (code === "blank_banned_word") {
     return "Enter a banned word.";
@@ -309,33 +370,111 @@ export async function setMemberTheme(
   return null;
 }
 
+async function ownerOrganization(): Promise<
+  { ok: true; organizationId: string } | { ok: false; message: string }
+> {
+  try {
+    const member = await requireMember();
+    if (member.role !== "owner") return { ok: false, message: "You are not the owner." };
+    return { ok: true, organizationId: member.organizationId };
+  } catch (error) {
+    return { ok: false, message: memberFailure(error) };
+  }
+}
+
+async function saveOwnerReference(
+  organizationId: string,
+  styleId: string,
+  input: {
+    referenceKind?: string;
+    referenceRole?: string;
+    takeNote?: string;
+    leaveNote?: string;
+    rightsConfirmed?: string;
+    sourceUrl?: string;
+  },
+  file: FormDataEntryValue | null,
+): Promise<string | null> {
+  const kind = input.referenceKind?.trim() ?? "";
+  if (kind === "") return null;
+  if (kind !== "image" && kind !== "clip" && kind !== "url") {
+    return "That reference could not be saved.";
+  }
+  const role = input.referenceRole?.trim() ?? "";
+  if (role !== "style" && role !== "light" && role !== "camera") {
+    return "That reference could not be saved.";
+  }
+
+  let storagePath: string | null = null;
+  let sourceUrl: string | null = null;
+  if (kind === "url") {
+    sourceUrl = input.sourceUrl?.trim() ?? "";
+    if (sourceUrl === "") return "Enter a reference link.";
+  } else {
+    if (!(file instanceof File) || file.size === 0) return "Choose an image or a clip.";
+    const stored = await storeOwnerReferenceFile({
+      organizationId,
+      styleId,
+      kind,
+      file,
+    });
+    if (!stored.ok) return stored.message;
+    storagePath = stored.path;
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("add_visual_style_reference", {
+    style_id: styleId,
+    kind,
+    role,
+    take_note: input.takeNote ?? "",
+    leave_note: input.leaveNote ?? "",
+    rights_confirmed: input.rightsConfirmed === "yes",
+    source_url: sourceUrl,
+    storage_path: storagePath,
+  });
+  if (error) return mapPreferenceError(error.message);
+  return null;
+}
+
 export async function addVisualStyle(
   _previous: SettingsActionState,
   formData: FormData,
 ): Promise<SettingsActionState> {
-  const parsed = readForm(formData, addVisualStyleSchema);
+  const parsed = readForm(textFields(formData), addVisualStyleSchema);
   if (!parsed.ok) {
     return {
       message: zodMessage(parsed.error, "Enter a visual style name.", {
         name: "Enter a visual style name.",
-        promptFragment: "Enter a prompt fragment.",
+        brief: "Enter a short brief.",
       }),
     };
   }
+  if (parsed.data.name.trim() === "") return { message: "Enter a visual style name." };
+  if (parsed.data.brief.trim() === "") return { message: "Enter a short brief." };
 
-  const denied = await ownerFailure();
-  if (denied) return { message: denied };
+  const owner = await ownerOrganization();
+  if (!owner.ok) return { message: owner.message };
 
   const supabase = await createClient();
-  const { error } = await supabase.rpc("add_visual_style", {
+  const created = await supabase.rpc("add_visual_style", {
     name: parsed.data.name,
-    prompt_fragment: parsed.data.promptFragment,
+    brief: parsed.data.brief,
+    prompt_fragment: "",
   });
-  if (error) {
-    return { message: mapPreferenceError(error.message) };
+  if (created.error) return { message: mapPreferenceError(created.error.message) };
+  if (typeof created.data !== "string") {
+    return { message: "That action could not be completed." };
   }
 
+  const referenceError = await saveOwnerReference(
+    owner.organizationId,
+    created.data,
+    parsed.data,
+    formData.get("referenceFile"),
+  );
   revalidatePath("/settings");
+  if (referenceError) return { message: referenceError };
   return null;
 }
 
@@ -348,7 +487,6 @@ export async function updateVisualStyle(
     return {
       message: zodMessage(parsed.error, "That action could not be completed.", {
         name: "Enter a visual style name.",
-        promptFragment: "Enter a prompt fragment.",
       }),
     };
   }
@@ -361,12 +499,88 @@ export async function updateVisualStyle(
     style_id: parsed.data.styleId,
     name: parsed.data.name,
     prompt_fragment: parsed.data.promptFragment,
+    look_line: parsed.data.lookLine,
+    description: parsed.data.description,
   });
   if (error) {
     return { message: mapPreferenceError(error.message) };
   }
 
   revalidatePath("/settings");
+  return null;
+}
+
+export async function addStyleReference(
+  _previous: SettingsActionState,
+  formData: FormData,
+): Promise<SettingsActionState> {
+  const parsed = readForm(textFields(formData), addStyleReferenceSchema);
+  if (!parsed.ok) {
+    return { message: "That reference could not be saved." };
+  }
+
+  const owner = await ownerOrganization();
+  if (!owner.ok) return { message: owner.message };
+  if ((parsed.data.referenceKind ?? "").trim() === "") {
+    return { message: "That reference could not be saved." };
+  }
+
+  const referenceError = await saveOwnerReference(
+    owner.organizationId,
+    parsed.data.styleId,
+    parsed.data,
+    formData.get("referenceFile"),
+  );
+  revalidatePath("/settings");
+  if (referenceError) return { message: referenceError };
+  return null;
+}
+
+export async function developVisualStyle(
+  _previous: SettingsActionState,
+  formData: FormData,
+): Promise<SettingsActionState> {
+  const parsed = readForm(formData, developVisualStyleSchema);
+  if (!parsed.ok) {
+    return { message: "That action could not be completed." };
+  }
+
+  const denied = await ownerFailure();
+  if (denied) return { message: denied };
+
+  const supabase = await createClient();
+  const listed = await supabase
+    .from("visual_style_references")
+    .select("id, kind, rights_confirmed, source_url, origin")
+    .eq("style_id", parsed.data.styleId)
+    .eq("origin", "owner");
+  if (listed.error) return { message: "That action could not be completed." };
+
+  const references = (listed.data ?? []) as Array<{
+    id: string;
+    kind: string;
+    rights_confirmed: boolean;
+    source_url: string | null;
+  }>;
+  for (const reference of references) {
+    if (!reference.rights_confirmed || reference.kind !== "url") continue;
+    if (typeof reference.source_url !== "string" || reference.source_url.trim() === "") continue;
+    const extract = await readReferencePage(reference.source_url);
+    const saved = await supabase.rpc("set_visual_style_reference_extract", {
+      reference_id: reference.id,
+      page_extract: extract,
+    });
+    if (saved.error) return { message: mapPreferenceError(saved.error.message) };
+  }
+
+  const started = await supabase.rpc("enqueue_style_develop", {
+    style_id: parsed.data.styleId,
+  });
+  if (started.error) return { message: mapPreferenceError(started.error.message) };
+  if (typeof started.data === "string") await spawnSubmit(started.data);
+
+  revalidatePath("/settings");
+  revalidatePath("/projects");
   return null;
 }
 

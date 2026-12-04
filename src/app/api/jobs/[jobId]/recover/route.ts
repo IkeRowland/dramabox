@@ -87,7 +87,11 @@ export async function POST(
   }
 
   const recoverableStage =
-    row.stage === "rewrite" || row.stage === "extract" || row.stage === "prompt" || row.stage === "storyboard";
+    row.stage === "rewrite" ||
+    row.stage === "extract" ||
+    row.stage === "prompt" ||
+    row.stage === "storyboard" ||
+    row.stage === "beats";
   if (!recoverableStage || row.status !== "recoverable") {
     return apiError(409, "validation", "That job cannot be recovered.");
   }
