@@ -4,7 +4,7 @@ import type { AspectRatio } from "../domain/project";
 
 export type LauncherStatus = "not-started" | "in-progress" | "completed";
 
-export type LauncherFilter = "all" | LauncherStatus;
+export type LauncherFilter = "all" | LauncherStatus | "trash";
 
 export type LauncherSort = "updated" | "name";
 
@@ -24,6 +24,7 @@ export type LauncherProject = {
   sceneCount: number;
   coverPath: string | null;
   createdAt: string;
+  trashedAt: string | null;
   status: LauncherStatus;
 };
 
@@ -85,6 +86,7 @@ export const filterLabels: Record<LauncherFilter, string> = {
   "not-started": "Not started",
   "in-progress": "In progress",
   completed: "Completed",
+  trash: "Trash",
 };
 
 export const filterOptions: LauncherFilter[] = [
@@ -142,7 +144,13 @@ export function episodeSignalsFromSeasons(seasons: unknown): EpisodeSignal[] {
     if (!season || typeof season !== "object" || !("episodes" in season)) continue;
     for (const episode of rowsOf((season as { episodes: unknown }).episodes)) {
       if (!episode || typeof episode !== "object") continue;
-      const record = episode as { status?: unknown; script?: unknown; jobs?: unknown };
+      const record = episode as {
+        status?: unknown;
+        script?: unknown;
+        jobs?: unknown;
+        trashed_at?: unknown;
+      };
+      if (record.trashed_at != null) continue;
       if (!isEpisodeStatus(record.status)) continue;
       const jobStatusesForEpisode: JobStatus[] = [];
       for (const job of rowsOf(record.jobs)) {
@@ -193,6 +201,7 @@ export function projectFromRow(row: unknown): LauncherProject | null {
     aspect_ratio?: unknown;
     cover_path?: unknown;
     created_at?: unknown;
+    trashed_at?: unknown;
     visual_styles?: unknown;
     seasons?: unknown;
   };
@@ -216,6 +225,7 @@ export function projectFromRow(row: unknown): LauncherProject | null {
     sceneCount: 0,
     coverPath,
     createdAt: record.created_at,
+    trashedAt: typeof record.trashed_at === "string" ? record.trashed_at : null,
     status: deriveProjectStatus(episodes),
   };
 }
@@ -248,7 +258,12 @@ export function visibleProjects(
 ): LauncherProject[] {
   const query = options.query.trim().toLowerCase();
   const filtered = projects.filter((project) => {
-    if (options.filter !== "all" && project.status !== options.filter) return false;
+    const inTrash = project.trashedAt != null;
+    if (options.filter === "trash") {
+      if (!inTrash) return false;
+    } else if (inTrash || (options.filter !== "all" && project.status !== options.filter)) {
+      return false;
+    }
     if (query !== "" && !project.name.toLowerCase().includes(query)) return false;
     return true;
   });
@@ -267,13 +282,26 @@ export function visibleProjects(
 }
 
 export function emptyResultMessage(filter: LauncherFilter): string {
+  if (filter === "trash") return "Trash is empty.";
   return `No projects are ${filterLabels[filter]}.`;
 }
 
+export function launcherListMessage(
+  filter: LauncherFilter,
+  query: string,
+  activeCount: number,
+): string {
+  if (filter === "trash") return "Trash is empty.";
+  if (filter === "all" && query.trim() === "" && activeCount === 0) return "No projects yet.";
+  if (filter === "all") return "No projects match that search.";
+  return emptyResultMessage(filter);
+}
+
 export function launcherStats(projects: LauncherProject[], visualStyleCount: number) {
+  const active = projects.filter((project) => project.trashedAt == null);
   return {
-    projects: projects.length,
-    inProgress: projects.filter((project) => project.status === "in-progress").length,
+    projects: active.length,
+    inProgress: active.filter((project) => project.status === "in-progress").length,
     visualStyles: visualStyleCount,
   };
 }

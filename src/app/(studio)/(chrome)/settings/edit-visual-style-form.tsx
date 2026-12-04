@@ -41,7 +41,8 @@ export function EditVisualStyleForm({
         />
       </label>
       <label htmlFor={`style-look-${styleId}`} className="flex flex-col gap-1 text-sm font-medium">
-        Look line
+        Look
+        <span className="font-normal text-text-muted">One sentence people see when they choose this look.</span>
         <input
           id={`style-look-${styleId}`}
           name="lookLine"
@@ -52,6 +53,7 @@ export function EditVisualStyleForm({
       </label>
       <label htmlFor={`style-description-${styleId}`} className="flex flex-col gap-1 text-sm font-medium">
         Description
+        <span className="font-normal text-text-muted">A few sentences that explain the look.</span>
         <textarea
           id={`style-description-${styleId}`}
           name="description"
@@ -62,6 +64,7 @@ export function EditVisualStyleForm({
       </label>
       <label htmlFor={`style-fragment-${styleId}`} className="flex flex-col gap-1 text-sm font-medium">
         Prompt
+        <span className="font-normal text-text-muted">The words later images start with.</span>
         <textarea
           id={`style-fragment-${styleId}`}
           name="promptFragment"

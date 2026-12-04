@@ -1,7 +1,10 @@
 import { Suspense, type ReactNode } from "react";
 import { redirect } from "next/navigation";
-import { AssetLibraryPanel } from "../../../../../components/projects/AssetLibraryPanel";
-import { EpisodeGrid } from "../../../../../components/projects/EpisodeGrid";
+import {
+  AssetLibraryPanel,
+  type LibraryAsset,
+} from "../../../../../components/projects/AssetLibraryPanel";
+import { EpisodeSection } from "../../../../../components/projects/EpisodeSection";
 import type { ProjectEpisodeCard } from "../../../../../components/projects/EpisodeCard";
 import { ProjectSectionTabs } from "../../../../../components/projects/ProjectSectionTabs";
 import { ProjectSummaryBar } from "../../../../../components/projects/ProjectSummaryBar";
@@ -84,6 +87,7 @@ type EpisodeRow = {
   script: string | null;
   status: string;
   target_seconds: unknown;
+  trashed_at: string | null;
   jobs: JobRow[] | JobRow | null;
 };
 
@@ -166,6 +170,8 @@ async function ProjectDetails({
   if (memberResult === "suspended") return <SuspendedAccount />;
   const member = memberResult;
 
+  await supabase.rpc("purge_expired_trash");
+
   const loaded = await supabase
     .from("projects")
     .select("id, organization_id, name, aspect_ratio, prompt_pack_id, visual_styles(name)")
@@ -189,11 +195,11 @@ async function ProjectDetails({
     return <ProjectNotFound />;
   }
 
-  const [seasonsLoaded, packsLoaded] = await Promise.all([
+  const [seasonsLoaded, packsLoaded, assetsLoaded] = await Promise.all([
     supabase
       .from("seasons")
       .select(
-        "id, project_id, organization_id, position, boundary, world_rules, episodes(id, season_id, organization_id, position, title, resolution, script, status, target_seconds, jobs(stage, status))",
+        "id, project_id, organization_id, position, boundary, world_rules, episodes(id, season_id, organization_id, position, title, resolution, script, status, target_seconds, trashed_at, jobs(stage, status))",
       )
       .eq("project_id", projectId)
       .order("position", { ascending: true }),
@@ -203,6 +209,12 @@ async function ProjectDetails({
       .eq("organization_id", member.organizationId)
       .order("name")
       .order("id"),
+    supabase
+      .from("assets")
+      .select("id, kind, name, trashed_at")
+      .eq("project_id", projectId)
+      .is("deleted_at", null)
+      .order("name"),
   ]);
 
   const styleName = relatedName(row.visual_styles);
@@ -267,6 +279,7 @@ async function ProjectDetails({
         script: typeof episodeRow.script === "string" ? episodeRow.script : "",
         merged: mergeExists(jobRows(episodeRow.jobs)),
         duration: durationFromTargetSeconds(readTargetSeconds(episodeRow.target_seconds)),
+        trashedAt: typeof episodeRow.trashed_at === "string" ? episodeRow.trashed_at : null,
       });
     }
     episodes.sort((left, right) => left.position - right.position);
@@ -285,14 +298,32 @@ async function ProjectDetails({
 
   const current = seasons[0] ?? null;
   const episodes = current?.episodes ?? [];
-  const scriptHref = episodes[0] ? `/episodes/${episodes[0].id}/script` : null;
+  const activeEpisodes = episodes.filter((episode) => episode.trashedAt == null);
+  const scriptHref = activeEpisodes[0] ? `/episodes/${activeEpisodes[0].id}/script` : null;
+  const libraryAssets: LibraryAsset[] = [];
+  if (!assetsLoaded.error) {
+    for (const asset of assetsLoaded.data ?? []) {
+      const record = asset as { id?: unknown; kind?: unknown; name?: unknown; trashed_at?: unknown };
+      if (typeof record.id !== "string" || typeof record.name !== "string" || record.name.trim() === "") {
+        continue;
+      }
+      if (record.kind !== "character" && record.kind !== "scene" && record.kind !== "prop") continue;
+      libraryAssets.push({
+        id: record.id,
+        name: record.name,
+        kind: record.kind,
+        trashedAt: typeof record.trashed_at === "string" ? record.trashed_at : null,
+      });
+    }
+  }
+  const libraryCount = libraryAssets.filter((asset) => asset.trashedAt == null).length;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-5">
       <ProjectSummaryBar
         name={row.name}
         styleName={styleName}
-        episodeCount={episodes.length}
+        episodeCount={activeEpisodes.length}
         projectId={row.id}
         seasonId={current?.id ?? null}
         {...packChoice}
@@ -300,14 +331,24 @@ async function ProjectDetails({
       <ProjectSectionTabs
         projectId={row.id}
         showLibrary={showLibrary}
-        episodeCount={episodes.length}
-        libraryCount={0}
+        episodeCount={activeEpisodes.length}
+        libraryCount={libraryCount}
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
         {showLibrary ? (
-          <AssetLibraryPanel scriptHref={scriptHref} />
+          assetsLoaded.error ? (
+            <p role="alert" className="text-sm text-danger">
+              Assets could not be loaded.
+            </p>
+          ) : (
+            <AssetLibraryPanel
+              projectId={row.id}
+              assets={libraryAssets}
+              scriptHref={scriptHref}
+            />
+          )
         ) : current ? (
-          <EpisodeGrid projectId={row.id} seasonId={current.id} episodes={episodes} />
+          <EpisodeSection projectId={row.id} seasonId={current.id} episodes={episodes} />
         ) : (
           <p className="text-sm text-text-muted">This project has no season.</p>
         )}

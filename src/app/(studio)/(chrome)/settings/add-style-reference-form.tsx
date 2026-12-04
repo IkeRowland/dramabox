@@ -14,6 +14,9 @@ export function AddStyleReferenceForm({ styleId }: { styleId: string }) {
   return (
     <form action={action} className="flex max-w-md flex-col gap-3">
       <input type="hidden" name="styleId" value={styleId} />
+      <p className="text-sm font-normal text-text-muted">
+        One picture, clip, or link. Develop uses it only after you confirm you may use it.
+      </p>
       <label htmlFor={`reference-kind-${styleId}`} className="flex flex-col gap-1 text-sm font-medium">
         Kind
         <select id={`reference-kind-${styleId}`} name="referenceKind" className={fieldClass} defaultValue="image">
@@ -23,7 +26,7 @@ export function AddStyleReferenceForm({ styleId }: { styleId: string }) {
         </select>
       </label>
       <label htmlFor={`reference-role-${styleId}`} className="flex flex-col gap-1 text-sm font-medium">
-        Role
+        Use it for
         <select id={`reference-role-${styleId}`} name="referenceRole" className={fieldClass} defaultValue="style">
           <option value="style">Style</option>
           <option value="light">Light</option>

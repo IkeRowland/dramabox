@@ -77,9 +77,16 @@ test("the shipped forms stay on the cards and still save through the existing fu
   expect(page).toContain("<InviteMemberForm />");
   expect(page).toContain('isOwner && member.role === "member"');
   expect(page).toContain("<RemoveMemberForm userId={member.userId} />");
-  expect(page).toContain("<EditVisualStyleForm");
-  expect(page).toContain("<MoveVisualStyleForm");
-  expect(page).toContain("<RetireVisualStyleForm");
+  const styleCard = readFileSync(
+    "src/app/(studio)/(chrome)/settings/visual-style-card.tsx",
+    "utf8",
+  );
+  expect(page).toContain("<VisualStyleCard");
+  expect(page).not.toContain("Retired");
+  expect(styleCard).toContain("<EditVisualStyleForm");
+  expect(styleCard).toContain("<MoveVisualStyleForm");
+  expect(styleCard).toContain("<DeleteVisualStyleForm");
+  expect(styleCard).toContain("<DevelopVisualStyleForm");
   expect(page).toContain("{isOwner ? <AddVisualStyleForm /> : null}");
   expect(page).toContain("{isOwner ? <RemoveBannedWordForm wordId={entry.id} /> : null}");
   expect(page).toContain("{isOwner ? <AddBannedWordForm /> : null}");
@@ -91,7 +98,8 @@ test("the shipped forms stay on the cards and still save through the existing fu
   expect(actions).toContain('supabase.rpc("add_visual_style"');
   expect(actions).toContain('supabase.rpc("update_visual_style"');
   expect(actions).toContain('supabase.rpc("move_visual_style"');
-  expect(actions).toContain('supabase.rpc("retire_visual_style"');
+  expect(actions).toContain('supabase.rpc("delete_visual_style"');
+  expect(actions).not.toContain('supabase.rpc("retire_visual_style"');
   expect(actions).toContain('supabase.rpc("add_banned_word"');
   expect(actions).toContain('supabase.rpc("remove_banned_word"');
   expect(actions).not.toContain("raw_text");

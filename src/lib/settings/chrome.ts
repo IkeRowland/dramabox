@@ -23,7 +23,7 @@ export const settingsSections = [
     id: "visual-styles",
     label: "Visual styles",
     title: "Visual styles",
-    description: "Add, edit, reorder, and retire.",
+    description: "Name a look, write a short brief, then develop it. Delete a look no project uses.",
   },
   {
     id: "banned-words",

@@ -37,6 +37,7 @@ function project(overrides: Partial<LauncherProject> = {}): LauncherProject {
     sceneCount: 0,
     coverPath: null,
     createdAt: "2026-08-24T12:00:00.000Z",
+    trashedAt: null,
     status: "not-started",
     ...overrides,
   };
@@ -132,6 +133,32 @@ test("search, status filters, and created_at sort change the visible cards", () 
   ).toEqual(["newer", "middle", "older"]);
   expect(visibleProjects(projects, { query: "ink", filter: "all", sort: "name" })).toEqual([]);
   expect(emptyResultMessage("completed")).toBe("No projects are Completed.");
+  expect(emptyResultMessage("trash")).toBe("Trash is empty.");
+  expect(
+    visibleProjects(
+      [
+        ...projects,
+        project({
+          id: "gone",
+          name: "Gone night",
+          trashedAt: "2026-08-01T12:00:00.000Z",
+          status: "completed",
+        }),
+      ],
+      { query: "", filter: "trash", sort: "name" },
+    ).map((item) => item.id),
+  ).toEqual(["gone"]);
+  expect(
+    visibleProjects(
+      [project({ id: "gone", trashedAt: "2026-08-01T12:00:00.000Z" })],
+      { query: "", filter: "all", sort: "name" },
+    ),
+  ).toEqual([]);
+  expect(launcherStats([project({ id: "gone", trashedAt: "2026-08-01T12:00:00.000Z", status: "in-progress" })], 1)).toEqual({
+    projects: 0,
+    inProgress: 0,
+    visualStyles: 1,
+  });
   expect(formatProjectDate("2026-08-24T12:00:00.000Z")).toBe("Aug 24");
   expect(launcherStats(projects, 4)).toEqual({ projects: 3, inProgress: 1, visualStyles: 4 });
 });
@@ -184,6 +211,7 @@ test("launcher copy matches the studio labels", () => {
     "not-started": "Not started",
     "in-progress": "In progress",
     completed: "Completed",
+    trash: "Trash",
   });
   expect(sortLabels).toEqual({ updated: "Recently updated", name: "Name" });
 });
@@ -203,7 +231,8 @@ test("the launcher canvas and dialog stay on the studio contract", () => {
   expect(redirectPage).not.toContain("genre");
   expect(redirectPage).not.toContain("logline");
   expect(card).toContain("StatusChip");
-  expect(card).not.toContain("<button");
+  expect(card).toContain('type="checkbox"');
+  expect(card).toContain("Select {project.name}");
   expect(card).toContain('href={`/projects/${project.id}`}');
   expect(dialog).toContain("w-[440px]");
   expect(dialog).toContain("buildCreateProjectBody");
@@ -219,8 +248,12 @@ test("the launcher canvas and dialog stay on the studio contract", () => {
   expect(dialog).not.toContain(".update(");
   expect(dialog).not.toContain("api key");
   expect(launcher).toContain("launcherCopy.emptyOrg");
-  expect(launcher).toContain("emptyResultMessage");
+  const menus = readFileSync("src/components/projects/TrashMenus.tsx", "utf8");
+  expect(launcher).toContain("launcherListMessage");
   expect(launcher).toContain("filterLabels.all");
+  expect(menus).toContain("Trash selected");
+  expect(menus).toContain("Select all");
+  expect(menus).toContain("Empty trash");
   expect(logic).toContain("Create the first project");
   expect(logic).toContain("No projects are");
   expect(logic).not.toContain("updated_at");

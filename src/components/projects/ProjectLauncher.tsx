@@ -3,10 +3,16 @@
 import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  emptyResultMessage,
+  deleteTrashedProjects,
+  emptyProjectTrash,
+  restoreProjects,
+  trashProjects,
+} from "../../app/(studio)/(chrome)/projects/trash-actions";
+import {
   filterLabels,
   filterOptions,
   launcherCopy,
+  launcherListMessage,
   launcherStats,
   sortLabels,
   visibleProjects,
@@ -20,6 +26,7 @@ import { SecondaryButton } from "../ui/SecondaryButton";
 import { NewProjectDialog } from "./NewProjectDialog";
 import { PlusIcon, SearchIcon } from "./icons";
 import { ProjectCard } from "./ProjectCard";
+import { TrashMenus, TrashNotice, useCollectionTrash } from "./TrashMenus";
 
 export function ProjectLauncher({
   projects,
@@ -42,6 +49,7 @@ export function ProjectLauncher({
   }
   const stats = launcherStats(projects, visualStyleCount ?? 0);
   const visible = visibleProjects(projects, { query, filter, sort });
+  const trash = useCollectionTrash(visible.map((project) => project.id));
   const organizationEmpty = projects.length === 0;
   const open = session.open;
 
@@ -110,6 +118,7 @@ export function ProjectLauncher({
                 key={option}
                 type="button"
                 aria-pressed={selected}
+                disabled={trash.pending}
                 onClick={() => setFilter(option)}
                 className={
                   selected
@@ -121,7 +130,25 @@ export function ProjectLauncher({
               </button>
             );
           })}
+          <TrashMenus
+            viewingTrash={filter === "trash"}
+            visibleCount={visible.length}
+            selectedCount={trash.selectedCount}
+            allSelected={trash.allSelected}
+            pending={trash.pending}
+            confirm={trash.confirm}
+            onShowTrash={() => setFilter("trash")}
+            onSelectAll={trash.selectAll}
+            onTrashSelected={() => trash.run(() => trashProjects(trash.selectedIds))}
+            onRestoreSelected={() => trash.run(() => restoreProjects(trash.selectedIds))}
+            onAskDeleteSelected={() => trash.setConfirm("delete")}
+            onDeleteSelected={() => trash.run(() => deleteTrashedProjects(trash.selectedIds))}
+            onAskEmpty={() => trash.setConfirm("empty")}
+            onEmpty={() => trash.run(() => emptyProjectTrash())}
+            onCancelConfirm={() => trash.setConfirm(null)}
+          />
         </div>
+        <TrashNotice viewingTrash={filter === "trash"} error={trash.error} />
         <label className="ml-auto">
           <span className="sr-only">Sort</span>
           <select
@@ -150,7 +177,7 @@ export function ProjectLauncher({
         ) : visible.length === 0 ? (
           <div className="flex min-h-40 max-w-md flex-col items-start gap-3">
             <p className="text-sm text-text-muted">
-              {filter === "all" ? "No projects match that search." : emptyResultMessage(filter)}
+              {launcherListMessage(filter, query, stats.projects)}
             </p>
             {filter !== "all" ? (
               <SecondaryButton type="button" onClick={() => setFilter("all")}>
@@ -162,7 +189,14 @@ export function ProjectLauncher({
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4 pb-4">
             {visible.map((project) => (
               <li key={project.id}>
-                <ProjectCard project={project} />
+                <ProjectCard
+                  project={project}
+                  selected={trash.selected.has(project.id)}
+                  pending={trash.pending}
+                  onSelectedChange={(checked) => trash.toggle(project.id, checked)}
+                  onRestore={() => trash.run(() => restoreProjects([project.id]))}
+                  onDelete={() => trash.run(() => deleteTrashedProjects([project.id]))}
+                />
               </li>
             ))}
           </ul>

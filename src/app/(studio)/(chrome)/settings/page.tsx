@@ -22,16 +22,12 @@ import { AddBannedWordForm } from "./add-banned-word-form";
 import { AddPromptPackForm } from "./add-prompt-pack-form";
 import { DeletePromptPackForm } from "./delete-prompt-pack-form";
 import { EditPromptPackForm } from "./edit-prompt-pack-form";
-import { AddStyleReferenceForm } from "./add-style-reference-form";
 import { AddVisualStyleForm } from "./add-visual-style-form";
-import { DevelopVisualStyleForm } from "./develop-visual-style-form";
 import { CreateOrganizationForm } from "./create-organization-form";
-import { EditVisualStyleForm } from "./edit-visual-style-form";
 import { InviteMemberForm } from "./invite-member-form";
-import { MoveVisualStyleForm } from "./move-visual-style-form";
 import { RemoveBannedWordForm } from "./remove-banned-word-form";
 import { RemoveMemberForm } from "./remove-member-form";
-import { RetireVisualStyleForm } from "./retire-visual-style-form";
+import { VisualStyleCard } from "./visual-style-card";
 import { GrokKeyForm } from "./grok-key-form";
 import { ThemeForm } from "./theme-form";
 
@@ -54,12 +50,6 @@ type StyleReferenceRow = {
 };
 
 const pictureRoles: StyleRole[] = ["style", "light", "camera"];
-
-function referenceSource(reference: StyleReferenceRow): string {
-  if (reference.kind === "url") return reference.sourceUrl ?? "Link";
-  if (reference.kind === "clip") return "Clip";
-  return "Image";
-}
 
 function isMemberRole(role: string): role is MemberRole {
   return role === "owner" || role === "member";
@@ -212,7 +202,9 @@ async function SettingsContent({
     supabase
       .from("visual_styles")
       .select("id, organization_id, name, brief, prompt_fragment, look_line, description, position, retired_at")
-      .eq("organization_id", membership.organization_id),
+      .eq("organization_id", membership.organization_id)
+      .is("retired_at", null)
+      .order("position"),
     supabase
       .from("banned_words")
       .select("id, organization_id, word, replacement")
@@ -286,9 +278,6 @@ async function SettingsContent({
   const activeStyles = styles
     .filter((style) => style.retiredAt === null)
     .sort((left, right) => (left.position ?? 0) - (right.position ?? 0));
-  const retiredStyles = styles
-    .filter((style) => style.retiredAt !== null)
-    .sort((left, right) => left.name.localeCompare(right.name));
 
   const wordRows = (wordsResult.data ?? []) as Array<{
     id: string;
@@ -465,11 +454,18 @@ async function SettingsContent({
         title={stylesSection.title}
         description={stylesSection.description}
       >
+        <ol className="list-decimal pl-5 text-sm text-text-muted">
+          <li>Add a name and a short brief.</li>
+          <li>Add a reference only if you have a picture, clip, or link you may use.</li>
+          <li>Press Develop. It writes the look, the description, three pictures, and the prompt.</li>
+          <li>Edit those if they are wrong. Delete a look that no project uses.</li>
+        </ol>
+        {isOwner ? <AddVisualStyleForm /> : null}
         {stylesResult.error ? (
           <p role="alert" className="text-sm text-text">
             Visual styles could not be loaded.
           </p>
-        ) : styles.length === 0 ? (
+        ) : activeStyles.length === 0 ? (
           <p className="text-sm text-text-muted">No visual styles yet.</p>
         ) : (
           <ul className="flex flex-col gap-6">
@@ -487,74 +483,23 @@ async function SettingsContent({
                 return generated ? [{ role, src: stylePictureSrc(style.id, role) }] : [];
               });
               return (
-              <li key={style.id} className="flex flex-col gap-3 border-b border-border pb-4">
-                <div className="flex flex-col gap-2">
-                  <p className="text-sm font-medium text-text">{style.name}</p>
-                  {owned.length === 0 ? null : (
-                    <ul className="flex flex-col gap-1">
-                      {owned.map((reference) => (
-                        <li key={reference.id} className="text-sm text-text">
-                          {reference.role} · {referenceSource(reference)} ·{" "}
-                          {reference.rightsConfirmed ? "I may use this." : "Not confirmed."}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {style.lookLine.trim() === "" ? null : (
-                    <p className="text-sm text-text">{style.lookLine}</p>
-                  )}
-                  <p className="text-sm text-text-muted">
-                    {style.description.trim() === "" ? "Description not ready." : style.description}
-                  </p>
-                  {pictures.length === 0 ? (
-                    <p className="text-sm text-text-muted">Pictures not ready.</p>
-                  ) : (
-                    <div className="flex gap-2">
-                      {pictures.map((picture) => (
-                        <img
-                          key={picture.role}
-                          src={picture.src}
-                          alt={picture.role === "style" ? "Style" : picture.role === "light" ? "Light" : "Camera"}
-                          className="h-24 w-24 rounded-small bg-canvas object-cover"
-                        />
-                      ))}
-                    </div>
-                  )}
-                  <p className="text-sm text-text-muted">Prompt {style.promptFragment}</p>
-                </div>
-                {isOwner ? (
-                  <div className="flex flex-col gap-3">
-                    <EditVisualStyleForm
-                      styleId={style.id}
-                      name={style.name}
-                      lookLine={style.lookLine}
-                      description={style.description}
-                      promptFragment={style.promptFragment}
-                    />
-                    <DevelopVisualStyleForm
-                      styleId={style.id}
-                      busy={developing.has(style.id)}
-                    />
-                    <AddStyleReferenceForm styleId={style.id} />
-                    <div className="flex flex-wrap gap-2">
-                      <MoveVisualStyleForm styleId={style.id} direction="up" />
-                      <MoveVisualStyleForm styleId={style.id} direction="down" />
-                      <RetireVisualStyleForm styleId={style.id} name={style.name} />
-                    </div>
-                  </div>
-                ) : null}
-              </li>
+                <VisualStyleCard
+                  key={style.id}
+                  styleId={style.id}
+                  name={style.name}
+                  brief={style.brief}
+                  lookLine={style.lookLine}
+                  description={style.description}
+                  promptFragment={style.promptFragment}
+                  references={owned}
+                  pictures={pictures}
+                  busy={developing.has(style.id)}
+                  isOwner={isOwner}
+                />
               );
             })}
-            {retiredStyles.map((style) => (
-              <li key={style.id} className="flex flex-col gap-1 border-b border-border pb-4">
-                <p className="text-sm font-medium text-text">{style.name}</p>
-                <p className="text-sm text-text-muted">Retired</p>
-              </li>
-            ))}
           </ul>
         )}
-        {isOwner ? <AddVisualStyleForm /> : null}
       </SettingsCard>
 
       <SettingsCard

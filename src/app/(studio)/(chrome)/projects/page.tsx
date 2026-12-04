@@ -97,11 +97,13 @@ async function ProjectsContent({
     );
   }
 
+  await supabase.rpc("purge_expired_trash");
+
   const [listed, stylesResult, referencesResult] = await Promise.all([
     supabase
       .from("projects")
       .select(
-        "id, name, aspect_ratio, cover_path, created_at, visual_styles(name), seasons(episodes(status, script, jobs(status)))",
+        "id, name, aspect_ratio, cover_path, created_at, trashed_at, visual_styles(name), seasons(episodes(status, script, trashed_at, jobs(status)))",
       )
       .order("created_at", { ascending: false }),
     supabase

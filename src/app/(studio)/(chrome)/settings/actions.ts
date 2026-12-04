@@ -65,7 +65,7 @@ const moveVisualStyleSchema = z.strictObject({
   direction: z.enum(["up", "down"]),
 });
 
-const retireVisualStyleSchema = z.strictObject({
+const deleteVisualStyleSchema = z.strictObject({
   styleId: z.uuid(),
 });
 
@@ -271,6 +271,9 @@ function mapPreferenceError(message: string): string {
   }
   if (code === "style_retired") {
     return "That visual style is retired.";
+  }
+  if (code === "style_in_use") {
+    return "A project still uses this style.";
   }
   if (code === "style_not_ready") {
     return "That visual style is not ready.";
@@ -615,11 +618,11 @@ export async function moveVisualStyle(
   return null;
 }
 
-export async function retireVisualStyle(
+export async function deleteVisualStyle(
   _previous: SettingsActionState,
   formData: FormData,
 ): Promise<SettingsActionState> {
-  const parsed = readForm(formData, retireVisualStyleSchema);
+  const parsed = readForm(formData, deleteVisualStyleSchema);
   if (!parsed.ok) {
     return {
       message: zodMessage(parsed.error, "That action could not be completed.", {}),
@@ -630,7 +633,7 @@ export async function retireVisualStyle(
   if (denied) return { message: denied };
 
   const supabase = await createClient();
-  const { error } = await supabase.rpc("retire_visual_style", {
+  const { error } = await supabase.rpc("delete_visual_style", {
     style_id: parsed.data.styleId,
   });
   if (error) {
@@ -638,6 +641,7 @@ export async function retireVisualStyle(
   }
 
   revalidatePath("/settings");
+  revalidatePath("/projects");
   return null;
 }
 

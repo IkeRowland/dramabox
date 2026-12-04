@@ -156,8 +156,8 @@ test.skipIf(missing.length > 0)(
       expect(shown).not.toHaveProperty("storage_path");
     } finally {
       if (styleId !== "") {
-        const retired = await owner.rpc("retire_visual_style", { style_id: styleId });
-        if (retired.error) throw new Error(retired.error.message);
+        const removed = await owner.rpc("delete_visual_style", { style_id: styleId });
+        if (removed.error) throw new Error(removed.error.message);
       }
     }
   },
