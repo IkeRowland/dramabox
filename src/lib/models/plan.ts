@@ -16,7 +16,7 @@ export type PlanSlot = {
 };
 
 /**
- * Draft work stays on Grok's own API. Approved work uses MuAPI's stronger models.
+ * Every stage uses the organization's Grok key. There is no final-tier provider.
  * On-camera speech stays inside the Grok video clip. Off-camera speech is Grok speech.
  * Grok has no lip-sync model, so the task list has no lip-sync stage.
  */
@@ -69,70 +69,20 @@ export const productionPlan: readonly PlanSlot[] = [
     unit: "1,000 characters of speech",
     purpose: "Draft lines",
   },
-  {
-    slot: "muapi-rewrite",
-    providerId: "muapi",
-    displayName: "Claude Fable 5.2",
-    modality: "chat",
-    tier: "final",
-    modelSlug: "claude-fable-5-2",
-    stages: ["rewrite"],
-    fallbackUsd: 0.001,
-    unit: "starting catalog price, final bill can differ",
-    purpose: "Final rewrites",
-  },
-  {
-    slot: "muapi-image",
-    providerId: "muapi",
-    displayName: "Seedream 5.0 Pro",
-    modality: "image",
-    tier: "final",
-    modelSlug: "bytedance-seedream-5.0-pro",
-    stages: ["extract", "sheet", "still"],
-    fallbackUsd: 0.045,
-    unit: "starting catalog price, final bill can differ",
-    purpose: "Approved sheets, extracts, and stills",
-  },
-  {
-    slot: "muapi-video",
-    providerId: "muapi",
-    displayName: "Seedance 2.5",
-    modality: "video",
-    tier: "final",
-    modelSlug: "seedance-2.5-image-to-video",
-    stages: ["motion", "video"],
-    fallbackUsd: 1.7,
-    unit: "starting catalog price for one clip, final bill can differ",
-    purpose: "Final shots matched to the still",
-  },
-  {
-    slot: "muapi-voice",
-    providerId: "muapi",
-    displayName: "ElevenLabs v4",
-    modality: "voice",
-    tier: "final",
-    modelSlug: "elevenlabs-v4",
-    stages: ["voice"],
-    fallbackUsd: 0.08,
-    unit: "starting catalog price, final bill can differ",
-    purpose: "Performed lines",
-  },
 ];
 
 export function planCoversEveryTask(slots: readonly PlanSlot[] = productionPlan): boolean {
   const seen = new Set<string>();
   for (const slot of slots) {
+    if (slot.providerId !== "grok" || slot.modality === "lipsync") return false;
     for (const stage of slot.stages) {
       const task = modelTasks.find((item) => item.stage === stage);
       if (!task || task.modality !== slot.modality) return false;
-      const key = `${stage}:${slot.tier}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
+      if (seen.has(stage)) return false;
+      seen.add(stage);
     }
   }
-  return modelTasks.every((task) =>
-    (["draft", "final"] as const).every((tier) => seen.has(`${task.stage}:${tier}`)),
-  );
+  return modelTasks.every((task) => seen.has(task.stage));
 }
 
 export function taskLabels(stages: readonly ModelTaskStage[]): string {

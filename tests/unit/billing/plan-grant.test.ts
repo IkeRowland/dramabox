@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { grantLengthLabel } from "../../../src/lib/billing/plan-grant";
-import { planAllowsGeneration } from "../../../src/lib/jobs/generation-gate";
+import { generationRefusal, planAllowsGeneration } from "../../../src/lib/jobs/generation-gate";
 
 const now = new Date("2026-08-24T12:00:00.000Z");
 
@@ -19,4 +19,25 @@ test("an open grant allows generation without a paid period", () => {
   expect(
     planAllowsGeneration({ status: null, currentPeriodEnd: null, now }),
   ).toBe(false);
+});
+
+test("an open grant still requires a Grok key", () => {
+  expect(
+    generationRefusal({
+      status: null,
+      currentPeriodEnd: null,
+      keySaved: false,
+      now,
+      grantOpen: true,
+    }),
+  ).toBe("A Grok key is required.");
+  expect(
+    generationRefusal({
+      status: null,
+      currentPeriodEnd: null,
+      keySaved: true,
+      now,
+      grantOpen: true,
+    }),
+  ).toBeNull();
 });

@@ -38,15 +38,6 @@ const knownErrors = [
 
 const amount = z.union([z.string(), z.number()]).transform((value) => String(value));
 
-const packSchema = z.object({
-  id: z.string().min(1),
-  paystackAmountSubunit: z.number().int().positive(),
-  currency: z.string().regex(/^[A-Z]{3}$/),
-  credits: amount,
-  active: z.boolean(),
-  retiredAt: z.string().nullable().optional(),
-});
-
 const ledgerRowSchema = z.object({
   id: z.uuid(),
   kind: z.enum(["grant", "purchase", "debit", "void"]),
@@ -73,7 +64,6 @@ const billingSchema = z.object({
   jobs: z.array(jobRowSchema),
 });
 
-export type CreditPack = z.infer<typeof packSchema>;
 export type LedgerRow = z.infer<typeof ledgerRowSchema>;
 export type BillingJob = z.infer<typeof jobRowSchema>;
 export type OrganizationBilling = z.infer<typeof billingSchema>;
@@ -153,13 +143,6 @@ export async function readOwnSubscription(organizationId: string): Promise<OwnSu
     status: parsed.data.status,
     currentPeriodEnd: parsed.data.current_period_end,
   };
-}
-
-export async function listCreditPacks(): Promise<CreditPack[]> {
-  const supabase = await createClient();
-  const result = await supabase.rpc("list_credit_packs");
-  raiseRpc(result.error);
-  return parse(z.array(packSchema), result.data);
 }
 
 export async function saveCreditPack(input: {

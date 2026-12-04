@@ -58,5 +58,4 @@ export type SpokenLine = {
   emotion: string;
   faceBox: unknown;
   stemPath: string | null;
-  lipsyncAccepted: boolean;
 };

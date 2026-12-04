@@ -1,3 +1,13 @@
+import {
+  bindExtraction,
+  extractContradictionMessage,
+  parseExtractBlocks,
+  type AddedExtractFact,
+  type ExistingAsset,
+  type ExtractWrite,
+} from "../assets/extract-bind";
+import { extractPrompt } from "../assets/extract-prompt";
+import type { Fact } from "../domain/fact";
 import type { ExtractKind } from "../domain/job";
 import { mapFactRow } from "../facts/save-fact";
 import { rewritePrompt, sortFacts } from "../facts/rewrite-prompt";
@@ -10,7 +20,6 @@ import {
   type StyleReferenceKind,
   type StyleRole,
 } from "../prompts/build";
-import { extractPrompt } from "../assets/extract-prompt";
 import { createAdminClient } from "../supabase/admin";
 
 export type GrokStage = "rewrite" | "beats" | "extract" | "style" | "motion" | "video";
@@ -274,6 +283,163 @@ async function applyText(admin: Admin, job: GrokJob, text: string): Promise<bool
   return true;
 }
 
+export type ExtractApplyPlan = {
+  writes: ExtractWrite[];
+  addedFacts: AddedExtractFact[];
+};
+
+export function extractApplyPlan(
+  kind: ExtractKind,
+  outputText: string,
+  existing: readonly ExistingAsset[],
+  facts: readonly Fact[],
+): ExtractApplyPlan | null {
+  const parsed = parseExtractBlocks(kind, outputText);
+  const bound = bindExtraction(kind, parsed, existing, facts);
+  if (bound.writes.length === 0) {
+    if (kind === "prop" && bound.contradiction === null) return { writes: [], addedFacts: [] };
+    return null;
+  }
+  return { writes: bound.writes, addedFacts: bound.addedFacts };
+}
+
+export function extractApplyFailure(
+  kind: ExtractKind,
+  outputText: string,
+  existing: readonly ExistingAsset[],
+  facts: readonly Fact[],
+): string {
+  const parsed = parseExtractBlocks(kind, outputText);
+  const bound = bindExtraction(kind, parsed, existing, facts);
+  if (bound.contradiction) return extractContradictionMessage(bound.contradiction);
+  return grokRequestFailedMessage;
+}
+
+export type ExtractApplyArgs = {
+  job_id: string;
+  status: "succeeded";
+  amount_usd: null;
+  provider_billed: false;
+  failure_code: null;
+  failure_reason: null;
+  void_debit: false;
+  writes: ExtractWrite[];
+  added_facts: AddedExtractFact[];
+};
+
+export function extractApplyArgs(jobId: string, plan: ExtractApplyPlan): ExtractApplyArgs {
+  return {
+    job_id: jobId,
+    status: "succeeded",
+    amount_usd: null,
+    provider_billed: false,
+    failure_code: null,
+    failure_reason: null,
+    void_debit: false,
+    writes: plan.writes,
+    added_facts: plan.addedFacts,
+  };
+}
+
+export async function applyGrokExtractResult(
+  client: {
+    rpc: (fn: "apply_extract_result", args: ExtractApplyArgs) => Promise<{ error: { message: string } | null }>;
+  },
+  jobId: string,
+  plan: ExtractApplyPlan,
+): Promise<boolean> {
+  const result = await client.rpc("apply_extract_result", extractApplyArgs(jobId, plan));
+  return result.error === null;
+}
+
+function stringFacts(value: unknown): Record<string, string> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  const facts: Record<string, string> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (typeof item === "string") facts[key] = item;
+  }
+  return facts;
+}
+
+async function loadExtractContext(
+  admin: Admin,
+  job: GrokJob,
+): Promise<{ existing: ExistingAsset[]; facts: Fact[] } | null> {
+  if (!job.episodeId || !job.extractKind) return null;
+  const episode = await admin
+    .from("episodes")
+    .select("season_id")
+    .eq("id", job.episodeId)
+    .eq("organization_id", job.organizationId)
+    .maybeSingle();
+  const seasonId = (episode.data as { season_id?: unknown } | null)?.season_id;
+  if (episode.error || typeof seasonId !== "string") return null;
+  const season = await admin.from("seasons").select("project_id").eq("id", seasonId).maybeSingle();
+  const projectId = (season.data as { project_id?: unknown } | null)?.project_id;
+  if (season.error || typeof projectId !== "string") return null;
+  const assets = await admin
+    .from("assets")
+    .select("id, kind, name, facts, deleted_at")
+    .eq("project_id", projectId)
+    .eq("organization_id", job.organizationId);
+  if (assets.error || !Array.isArray(assets.data)) return null;
+  const existing: ExistingAsset[] = [];
+  for (const row of assets.data) {
+    if (typeof row !== "object" || row === null) return null;
+    const record = row as {
+      id?: unknown;
+      kind?: unknown;
+      name?: unknown;
+      facts?: unknown;
+      deleted_at?: unknown;
+    };
+    if (record.kind !== "character" && record.kind !== "scene" && record.kind !== "prop") return null;
+    if (typeof record.id !== "string" || typeof record.name !== "string") return null;
+    existing.push({
+      id: record.id,
+      kind: record.kind,
+      name: record.name,
+      facts: stringFacts(record.facts),
+      deletedAt: typeof record.deleted_at === "string" ? record.deleted_at : null,
+    });
+  }
+  const factRows = await admin
+    .from("facts")
+    .select("id, episode_id, kind, subject, statement, still_true, source_episode_id, from_scene, until_scene")
+    .eq("episode_id", job.episodeId)
+    .eq("organization_id", job.organizationId);
+  if (factRows.error || !Array.isArray(factRows.data)) return null;
+  const facts: Fact[] = [];
+  for (const row of factRows.data) {
+    const fact = mapFactRow(row);
+    if (!fact) return null;
+    facts.push(fact);
+  }
+  return { existing, facts };
+}
+
+async function applyExtract(admin: Admin, job: GrokJob, outputText: string): Promise<{ ok: true } | { ok: false; message: string }> {
+  if (!job.extractKind) return { ok: false, message: grokRequestFailedMessage };
+  const context = await loadExtractContext(admin, job);
+  if (!context) return { ok: false, message: grokRequestFailedMessage };
+  const plan = extractApplyPlan(job.extractKind, outputText, context.existing, context.facts);
+  if (!plan) {
+    return {
+      ok: false,
+      message: extractApplyFailure(job.extractKind, outputText, context.existing, context.facts),
+    };
+  }
+  const applied = await applyGrokExtractResult(
+    {
+      rpc: async (fn, args) => admin.rpc(fn, args),
+    },
+    job.id,
+    plan,
+  );
+  if (!applied) return { ok: false, message: grokRequestFailedMessage };
+  return { ok: true };
+}
+
 export async function recordGrokJob(job: GrokJob, patch: GrokJobPatch): Promise<void> {
   const admin = adminOrNull();
   if (!admin) return;
@@ -285,6 +451,16 @@ export async function recordGrokJob(job: GrokJob, patch: GrokJobPatch): Promise<
         ...patch,
         status: "failed",
         failure_reason: grokRequestFailedMessage,
+      };
+    }
+  }
+  if (patch.status === "succeeded" && patch.output_text && job.stage === "extract" && next.status === "succeeded") {
+    const applied = await applyExtract(admin, job, patch.output_text);
+    if (!applied.ok) {
+      next = {
+        ...patch,
+        status: "failed",
+        failure_reason: applied.message,
       };
     }
   }

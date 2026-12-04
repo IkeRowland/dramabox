@@ -28,7 +28,6 @@ const jobStages: readonly JobStage[] = [
   "motion",
   "video",
   "voice",
-  "lipsync",
   "ingest",
   "merge",
   "prompt",

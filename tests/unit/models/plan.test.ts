@@ -1,54 +1,43 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { customerCredits } from "../../../src/lib/billing/markup";
-import {
-  listedCost,
-  planCoversEveryTask,
-  productionPlan,
-  slotEndpoint,
-  slotQuote,
-} from "../../../src/lib/models/plan";
+import { planCoversEveryTask, productionPlan, slotEndpoint, slotQuote } from "../../../src/lib/models/plan";
 
 describe("production plan", () => {
-  test("assigns every task and tier once", () => {
+  test("assigns every stage to Grok once", () => {
     expect(planCoversEveryTask()).toBe(true);
+    expect(productionPlan.every((slot) => slot.providerId === "grok")).toBe(true);
+    expect(productionPlan.some((slot) => slot.tier === "final")).toBe(false);
+    expect(productionPlan.some((slot) => slot.modality === "lipsync")).toBe(false);
   });
 
-  test("keeps drafts on Grok and approved work on MuAPI", () => {
-    const draftRewrite = productionPlan.find((slot) => slot.slot === "grok-rewrite");
-    const approvedSheet = productionPlan.find((slot) => slot.slot === "muapi-image");
-    const finalShot = productionPlan.find((slot) => slot.slot === "muapi-video");
-    const performed = productionPlan.find((slot) => slot.slot === "muapi-voice");
+  test("names the Grok model for each stage", () => {
+    const rewrite = productionPlan.find((slot) => slot.slot === "grok-rewrite");
+    const image = productionPlan.find((slot) => slot.slot === "grok-image");
+    const video = productionPlan.find((slot) => slot.slot === "grok-video");
     const speech = productionPlan.find((slot) => slot.slot === "grok-voice");
 
-    expect(draftRewrite).toMatchObject({ providerId: "grok", modelSlug: "grok-4.7", tier: "draft" });
-    expect(approvedSheet).toMatchObject({
-      providerId: "muapi",
-      modelSlug: "bytedance-seedream-5.0-pro",
-      tier: "final",
+    expect(rewrite).toMatchObject({
+      providerId: "grok",
+      modelSlug: "grok-4.7",
+      tier: "draft",
+      stages: ["rewrite"],
     });
-    expect(finalShot?.modelSlug).toBe("seedance-2.5-image-to-video");
-    expect(performed?.modelSlug).toBe("elevenlabs-v4");
+    expect(image).toMatchObject({
+      providerId: "grok",
+      modelSlug: "grok-imagine-image-2.0",
+      stages: ["extract", "sheet", "still"],
+    });
+    expect(video).toMatchObject({
+      providerId: "grok",
+      modelSlug: "grok-imagine-video-1.5",
+      stages: ["motion", "video"],
+    });
     expect(speech).toMatchObject({ providerId: "grok", modelSlug: "grok-tts", stages: ["voice"] });
-    expect(productionPlan.some((slot) => slot.modality === "lipsync")).toBe(false);
     expect(slotEndpoint(speech!, "https://api.x.ai/v1")).toBe("https://api.x.ai/v1/tts");
-    expect(slotEndpoint(draftRewrite!, "https://api.x.ai/v1")).toBe("https://api.x.ai/v1/responses");
-    expect(slotEndpoint(approvedSheet!, "https://api.muapi.ai")).toBe("/api/v1/bytedance-seedream-5.0-pro");
-  });
-
-  test("prices Grok from the published rate and MuAPI from an exact catalog match", () => {
-    const image = productionPlan.find((slot) => slot.slot === "grok-image")!;
-    expect(slotQuote(image, 9)).toEqual({ usd: 0.04, unit: "one 1K low image" });
-    expect(customerCredits(0.045, 50)).toBe(6.75);
-    expect(
-      listedCost(
-        [
-          { id: "bytedance-seedream-5.0-pro-edit", costUsd: 0.045 },
-          { id: "bytedance-seedream-5.0-pro", costUsd: 0.045 },
-        ],
-        "bytedance-seedream-5.0-pro",
-      ),
-    ).toBe(0.045);
+    expect(slotEndpoint(rewrite!, "https://api.x.ai/v1")).toBe("https://api.x.ai/v1/responses");
+    expect(slotEndpoint(image!, "https://api.x.ai/v1")).toBe("https://api.x.ai/v1/images/generations");
+    expect(slotEndpoint(video!, "https://api.x.ai/v1")).toBe("https://api.x.ai/v1/videos/generations");
+    expect(slotQuote(image!, 9)).toEqual({ usd: 0.04, unit: "one 1K low image" });
   });
 
   test("the models screen does not ask for a provider key or a price", () => {
@@ -64,8 +53,9 @@ describe("production plan", () => {
     expect(page).not.toMatch(/<form/i);
     expect(page).not.toMatch(/api[_-]?key/i);
     const plan = readFileSync("src/lib/models/plan.ts", "utf8");
-    expect(plan).toContain("Final rewrites");
     expect(plan).toContain("Draft lines");
+    expect(plan).not.toContain("Final rewrites");
+    expect(plan).not.toContain("MuAPI");
     expect(plan).not.toContain("sync-lipsync");
     expect(plan).not.toContain("/lipsync");
     expect(plan).not.toContain("Lip-sync onto the approved line");

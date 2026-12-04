@@ -225,8 +225,7 @@ function mapLines(rows: unknown, organizationId: string): SpokenLine[] {
       typeof record.text !== "string" ||
       !isDelivery(record.delivery) ||
       typeof record.pace !== "string" ||
-      typeof record.emotion !== "string" ||
-      typeof record.lipsync_accepted !== "boolean"
+      typeof record.emotion !== "string"
     ) {
       continue;
     }
@@ -241,7 +240,6 @@ function mapLines(rows: unknown, organizationId: string): SpokenLine[] {
       emotion: record.emotion,
       faceBox: record.face_box ?? null,
       stemPath: textOrNull(record.stem_path),
-      lipsyncAccepted: record.lipsync_accepted,
     });
   }
   return lines;
@@ -434,7 +432,7 @@ async function ShotsStage({
       const lineRows = await supabase
         .from("spoken_lines")
         .select(
-          "id, shot_id, organization_id, speaker_asset_id, text, delivery, pace, emotion, face_box, stem_path, lipsync_accepted",
+          "id, shot_id, organization_id, speaker_asset_id, text, delivery, pace, emotion, face_box, stem_path",
         )
         .eq("organization_id", episode.organizationId)
         .in("shot_id", shotIds);
