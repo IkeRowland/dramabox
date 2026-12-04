@@ -1,5 +1,9 @@
 import Link from "next/link";
 import { AddEpisodeForm } from "../../app/(studio)/(chrome)/projects/[projectId]/add-episode-form";
+import {
+  EditProjectButton,
+  type ProjectStyleChoice,
+} from "../../app/(studio)/(chrome)/projects/[projectId]/edit-project-form";
 import { PromptPackChoice } from "../../app/(studio)/(chrome)/projects/[projectId]/set-prompt-pack-form";
 import { ArrowLeftIcon, CharactersIcon, EpisodesIcon, ScenesIcon } from "./icons";
 
@@ -9,6 +13,9 @@ export function ProjectSummaryBar({
   episodeCount,
   projectId,
   seasonId,
+  visualStyleId,
+  aspectLabel,
+  styles,
   promptPacks,
   promptPackId = null,
 }: {
@@ -17,6 +24,9 @@ export function ProjectSummaryBar({
   episodeCount: number;
   projectId: string;
   seasonId: string | null;
+  visualStyleId: string;
+  aspectLabel: string;
+  styles: ProjectStyleChoice[];
   promptPacks?: { id: string; name: string }[];
   promptPackId?: string | null;
 }) {
@@ -32,6 +42,13 @@ export function ProjectSummaryBar({
           <ArrowLeftIcon />
         </Link>
         <h1 className="truncate text-lg font-bold tracking-[-0.02em] text-text">{name}</h1>
+        <EditProjectButton
+          projectId={projectId}
+          name={name}
+          visualStyleId={visualStyleId}
+          aspectLabel={aspectLabel}
+          styles={styles}
+        />
         <span className={styleName ? "text-sm font-medium text-accent" : "text-sm text-text-muted"}>
           {styleName ?? "Visual style unavailable"}
         </span>

@@ -8,6 +8,7 @@ import { EpisodeSection } from "../../../../../components/projects/EpisodeSectio
 import type { ProjectEpisodeCard } from "../../../../../components/projects/EpisodeCard";
 import { ProjectSectionTabs } from "../../../../../components/projects/ProjectSectionTabs";
 import { ProjectSummaryBar } from "../../../../../components/projects/ProjectSummaryBar";
+import type { ProjectStyleChoice } from "./edit-project-form";
 import {
   AccountStatusUnavailable,
   SuspendedAccount,
@@ -28,6 +29,32 @@ function relatedName(
 
 function isAspectRatio(value: string): value is AspectRatio {
   return value === "16:9" || value === "9:16";
+}
+
+function aspectLabel(value: AspectRatio): string {
+  return value === "16:9" ? "16:9 landscape" : "9:16 portrait";
+}
+
+function styleChoices(
+  rows: unknown,
+  current: { id: string; name: string | null },
+): ProjectStyleChoice[] {
+  const choices: ProjectStyleChoice[] = [];
+  if (Array.isArray(rows)) {
+    for (const row of rows) {
+      if (!row || typeof row !== "object") continue;
+      const record = row as { id?: unknown; name?: unknown; prompt_fragment?: unknown };
+      if (typeof record.id !== "string" || typeof record.name !== "string" || record.name.trim() === "") {
+        continue;
+      }
+      if (typeof record.prompt_fragment !== "string" || record.prompt_fragment.trim() === "") continue;
+      choices.push({ id: record.id, name: record.name });
+    }
+  }
+  if (current.name && !choices.some((style) => style.id === current.id)) {
+    choices.unshift({ id: current.id, name: current.name });
+  }
+  return choices;
 }
 
 function isEpisodeStatus(value: string): value is Episode["status"] {
@@ -174,7 +201,7 @@ async function ProjectDetails({
 
   const loaded = await supabase
     .from("projects")
-    .select("id, organization_id, name, aspect_ratio, prompt_pack_id, visual_styles(name)")
+    .select("id, organization_id, name, aspect_ratio, prompt_pack_id, visual_style_id, visual_styles(name)")
     .eq("id", projectId)
     .maybeSingle();
 
@@ -188,14 +215,19 @@ async function ProjectDetails({
     name: string;
     aspect_ratio: string;
     prompt_pack_id: string | null;
+    visual_style_id: string;
     visual_styles: { name: string } | { name: string }[] | null;
   };
 
-  if (row.organization_id !== member.organizationId || !isAspectRatio(row.aspect_ratio)) {
+  if (
+    row.organization_id !== member.organizationId ||
+    !isAspectRatio(row.aspect_ratio) ||
+    typeof row.visual_style_id !== "string"
+  ) {
     return <ProjectNotFound />;
   }
 
-  const [seasonsLoaded, packsLoaded, assetsLoaded] = await Promise.all([
+  const [seasonsLoaded, packsLoaded, assetsLoaded, stylesLoaded] = await Promise.all([
     supabase
       .from("seasons")
       .select(
@@ -215,9 +247,24 @@ async function ProjectDetails({
       .eq("project_id", projectId)
       .is("deleted_at", null)
       .order("name"),
+    supabase
+      .from("visual_styles")
+      .select("id, name, prompt_fragment, position")
+      .eq("organization_id", member.organizationId)
+      .is("retired_at", null)
+      .order("position", { ascending: true }),
   ]);
 
   const styleName = relatedName(row.visual_styles);
+  const styles = styleChoices(stylesLoaded.error ? [] : stylesLoaded.data, {
+    id: row.visual_style_id,
+    name: styleName,
+  });
+  const projectEdit = {
+    visualStyleId: row.visual_style_id,
+    aspectLabel: aspectLabel(row.aspect_ratio),
+    styles,
+  };
   const promptPackId = typeof row.prompt_pack_id === "string" ? row.prompt_pack_id : null;
   const promptPacks = packsLoaded.error
     ? null
@@ -237,6 +284,7 @@ async function ProjectDetails({
           episodeCount={0}
           projectId={row.id}
           seasonId={null}
+          {...projectEdit}
           {...packChoice}
         />
         <ProjectSectionTabs
@@ -326,6 +374,7 @@ async function ProjectDetails({
         episodeCount={activeEpisodes.length}
         projectId={row.id}
         seasonId={current?.id ?? null}
+        {...projectEdit}
         {...packChoice}
       />
       <ProjectSectionTabs
