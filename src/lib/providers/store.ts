@@ -132,7 +132,7 @@ export async function listProviders(): Promise<ProviderDirectoryRow[]> {
   const rows: ProviderDirectoryRow[] = [];
   for (const row of providers.data ?? []) {
     const provider = asProvider(row);
-    if (!provider) continue;
+    if (!provider || provider.id === "fal") continue;
     const credential = saved.get(provider.id);
     const keyMode = credential ? credential.keyMode : null;
     if (!isKeyMode(keyMode)) continue;
@@ -318,6 +318,36 @@ export async function resolveProviderCredential(input: {
       source: "stored",
       secret: decryptSecret(material.ciphertext, key),
       providerId: material.id,
+      baseUrl: material.baseUrl,
+      authScheme: material.authScheme,
+      keyMode: material.keyMode,
+    };
+  } catch {
+    return { ok: false, reason: "unreadable" };
+  }
+}
+
+export async function openStoredProviderKey(providerId: string): Promise<
+  | {
+      ok: true;
+      secret: string;
+      name: string;
+      baseUrl: string;
+      authScheme: AuthScheme;
+      keyMode: KeyMode | null;
+    }
+  | { ok: false; reason: "unknown_provider" | "missing" | "unreadable" }
+> {
+  const material = await loadMaterial(providerId);
+  if (!material || material.id === "fal") return { ok: false, reason: "unknown_provider" };
+  if (!material.ciphertext) return { ok: false, reason: "missing" };
+  const key = loadCredentialKey();
+  if (!key) return { ok: false, reason: "unreadable" };
+  try {
+    return {
+      ok: true,
+      secret: decryptSecret(material.ciphertext, key),
+      name: material.name,
       baseUrl: material.baseUrl,
       authScheme: material.authScheme,
       keyMode: material.keyMode,

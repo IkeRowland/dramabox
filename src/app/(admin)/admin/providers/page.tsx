@@ -63,8 +63,8 @@ export async function ProvidersConsole() {
       <section className="flex flex-col gap-2 rounded-card bg-raised p-6 shadow-card">
         <h1 className="text-sm font-medium text-text">Providers</h1>
         <p className="text-sm text-text-muted">
-          Save a key for MuAPI, xAI Grok, Google Gemini, OpenAI, or Fal. Add another vendor with a
-          name, a base URL, and bearer or x-api-key.
+          Save a key for MuAPI, xAI Grok, Google Gemini, or OpenAI. Add another vendor with a name, a
+          base URL, and bearer or x-api-key.
         </p>
       </section>
 

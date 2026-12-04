@@ -21,6 +21,7 @@ export class ModelStoreError extends Error {
 export type CatalogProvider = {
   id: string;
   name: string;
+  keySaved: boolean;
 };
 
 export type CatalogRecord = {
@@ -132,8 +133,8 @@ export async function loadModelConsole(): Promise<ModelConsole> {
 
   const providerRows: CatalogProvider[] = [];
   for (const row of (providers.data ?? []) as Array<{ id?: unknown; name?: unknown }>) {
-    if (typeof row.id !== "string" || typeof row.name !== "string") continue;
-    providerRows.push({ id: row.id, name: row.name });
+    if (typeof row.id !== "string" || typeof row.name !== "string" || row.id === "fal") continue;
+    providerRows.push({ id: row.id, name: row.name, keySaved: false });
   }
   providerRows.sort((left, right) => left.name.localeCompare(right.name));
 

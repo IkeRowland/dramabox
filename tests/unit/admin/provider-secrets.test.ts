@@ -47,3 +47,13 @@ test("save and remove require a super admin, audit the provider, and revalidate"
   expect(migration).toContain("('fal', 'Fal'");
   expect(migration).toContain("provider_id <> 'muapi' or key_mode is not null");
 });
+
+test("fal is removed from the live provider list", () => {
+  const removal = readFileSync("supabase/migrations/20261204200000_remove_fal_provider.sql", "utf8");
+  const credentials = readFileSync("src/lib/providers/credentials.ts", "utf8");
+  const page = readFileSync("src/app/(admin)/admin/providers/page.tsx", "utf8");
+  expect(removal).toContain("delete from public.providers");
+  expect(removal).toContain("'fal'");
+  expect(credentials).not.toContain('"fal"');
+  expect(page).not.toMatch(/\bFal\b/);
+});

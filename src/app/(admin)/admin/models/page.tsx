@@ -2,13 +2,12 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { ApiError } from "../../../../lib/auth/require-member";
 import { requirePlatformAdmin } from "../../../../lib/auth/require-platform-admin";
-import { ModelStoreError, loadModelConsole } from "../../../../lib/models/store";
+import { modalityLabels } from "../../../../lib/models/setup";
+import { ModelStoreError, loadModelConsole, type CatalogProvider } from "../../../../lib/models/store";
+import { maskedSuffix } from "../../../../lib/providers/credentials";
+import { listProviders } from "../../../../lib/providers/store";
 import { AddCatalogForm, EditCatalogForm } from "./catalog-form";
 import { RouteForm } from "./route-form";
-
-function money(value: number | null): string {
-  return value === null ? "—" : String(value);
-}
 
 export default function ModelsPage() {
   return (
@@ -38,16 +37,23 @@ export async function ModelsConsole() {
 
   let loadError: string | null = null;
   let consoleData: Awaited<ReturnType<typeof loadModelConsole>> | null = null;
-  try {
-    consoleData = await loadModelConsole();
-  } catch (error) {
+  let directory: Awaited<ReturnType<typeof listProviders>> = [];
+  const [catalogResult, directoryResult] = await Promise.allSettled([loadModelConsole(), listProviders()]);
+  if (catalogResult.status === "fulfilled") {
+    consoleData = catalogResult.value;
+  } else {
+    const error = catalogResult.reason;
     loadError =
       error instanceof ModelStoreError && error.code === "not_platform_admin"
         ? "You are not a super admin."
         : "The catalog could not be loaded.";
   }
-
-  const providers = consoleData?.providers ?? [];
+  if (directoryResult.status === "fulfilled") directory = directoryResult.value;
+  const savedKeys = new Map(directory.map((provider) => [provider.id, provider.secretSuffix]));
+  const providers: CatalogProvider[] = (consoleData?.providers ?? []).map((provider) => ({
+    ...provider,
+    keySaved: (savedKeys.get(provider.id) ?? null) !== null,
+  }));
   const rows = consoleData?.rows ?? [];
 
   return (
@@ -55,8 +61,8 @@ export async function ModelsConsole() {
       <section className="flex flex-col gap-2 rounded-card bg-raised p-6 shadow-card">
         <h1 className="text-sm font-medium text-text">Models</h1>
         <p className="text-sm text-text-muted">
-          Add a catalog row, then assign one live row to each task and tier. Ingest and merge are not
-          model tasks.
+          Choose a provider, name the model, pick what it makes, and paste the key. Saving checks the
+          key and fills any empty task of that kind. Ingest and merge are not model tasks.
         </p>
       </section>
 
@@ -67,21 +73,21 @@ export async function ModelsConsole() {
       ) : (
         <>
           <section className="flex flex-col gap-3 rounded-card bg-raised p-6 shadow-card">
-            <h2 className="text-sm font-medium text-text">Add a row</h2>
+            <h2 className="text-sm font-medium text-text">Add a model</h2>
             <AddCatalogForm providers={providers} />
           </section>
 
           <section className="flex flex-col gap-4">
-            <h2 className="text-sm font-medium text-text">Catalog</h2>
+            <h2 className="text-sm font-medium text-text">Saved models</h2>
             {rows.length === 0 ? (
-              <p className="text-sm text-text-muted">No catalog rows yet.</p>
+              <p className="text-sm text-text-muted">No models yet.</p>
             ) : (
               <ul className="flex flex-col gap-4">
                 {rows.map((row) => (
                   <li key={row.id} className="flex flex-col gap-4 rounded-card bg-raised p-6 shadow-card">
                     <div className="flex flex-col gap-2">
                       <h3 className="text-sm font-medium text-text">
-                        {row.displayName === "" ? "Untitled row" : row.displayName}
+                        {row.displayName === "" ? "Untitled model" : row.displayName}
                       </h3>
                       <dl className="grid gap-2 text-sm sm:grid-cols-2">
                         <div>
@@ -90,27 +96,17 @@ export async function ModelsConsole() {
                         </div>
                         <div>
                           <dt className="text-text-muted">Modality</dt>
-                          <dd className="text-text">{row.modality}</dd>
+                          <dd className="text-text">{modalityLabels[row.modality]}</dd>
                         </div>
                         <div>
                           <dt className="text-text-muted">Tier</dt>
-                          <dd className="text-text">{row.tier}</dd>
+                          <dd className="text-text">{row.tier === "draft" ? "Draft" : "Final"}</dd>
                         </div>
                         <div>
-                          <dt className="text-text-muted">Endpoint</dt>
-                          <dd className="break-all text-text">{row.endpoint}</dd>
-                        </div>
-                        <div>
-                          <dt className="text-text-muted">Latest cost</dt>
-                          <dd className="text-text">{money(row.latestAmountUsd)}</dd>
-                        </div>
-                        <div>
-                          <dt className="text-text-muted">Credit price</dt>
-                          <dd className="text-text">{money(row.creditPrice)}</dd>
-                        </div>
-                        <div>
-                          <dt className="text-text-muted">Live</dt>
-                          <dd className="text-text">{row.liveEnabled ? "Live" : "Sandbox"}</dd>
+                          <dt className="text-text-muted">Key</dt>
+                          <dd className="text-text">
+                            {maskedSuffix(row.providerId ? (savedKeys.get(row.providerId) ?? null) : null)}
+                          </dd>
                         </div>
                       </dl>
                     </div>
@@ -124,7 +120,8 @@ export async function ModelsConsole() {
           <section className="flex flex-col gap-3 rounded-card bg-raised p-6 shadow-card">
             <h2 className="text-sm font-medium text-text">Task routes</h2>
             <p className="text-sm text-text-muted">
-              Each select lists live rows of the matching modality. Saving writes an audit event.
+              A saved model fills each empty task of its modality and tier. Change a task here when you
+              want a different model.
             </p>
             <RouteForm
               rows={rows.map((row) => ({

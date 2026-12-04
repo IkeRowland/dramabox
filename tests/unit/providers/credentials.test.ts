@@ -116,20 +116,19 @@ test("probes use a cheap authenticated GET and no model id", () => {
   expect(probeUrl("gemini", "https://generativelanguage.googleapis.com", "built_in")).toBe(
     "https://generativelanguage.googleapis.com/v1beta/models",
   );
-  expect(probeUrl("fal", "https://api.fal.ai/v1", "built_in")).toBe("https://api.fal.ai/v1/models");
   expect(probeUrl("custom-acme-ab12cd", "https://vendor.example/v1", "custom")).toBe(
     "https://vendor.example/v1",
   );
 
-  const urls = ["muapi", "grok", "gemini", "openai", "fal"].map((id) =>
+  const urls = ["muapi", "grok", "gemini", "openai"].map((id) =>
     probeUrl(id, "https://vendor.example", "built_in"),
   );
-  expect(urls.join(" ")).not.toMatch(/gpt-|grok-|gemini-|fal-ai\/|claude-/);
+  expect(urls.join(" ")).not.toMatch(/gpt-|grok-|gemini-|claude-/);
 
   expect(authHeaders("muapi", "x-api-key", "secret-value")["x-api-key"]).toBe("secret-value");
   expect(authHeaders("openai", "bearer", "secret-value").Authorization).toBe("Bearer secret-value");
   expect(authHeaders("gemini", "x-api-key", "secret-value")["x-goog-api-key"]).toBe("secret-value");
-  expect(authHeaders("fal", "x-api-key", "secret-value").Authorization).toBe("Key secret-value");
+  expect(authHeaders("grok", "bearer", "secret-value").Authorization).toBe("Bearer secret-value");
 });
 
 test("a connection probe returns a sentence and drops the vendor body", async () => {

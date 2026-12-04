@@ -4,14 +4,15 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { ApiError } from "../../../../lib/auth/require-member";
 import { requirePlatformAdmin } from "../../../../lib/auth/require-platform-admin";
+import { connectProviderModel } from "../../../../lib/models/connect";
 import {
-  acceptsLiveCreditPrice,
   modelTasks,
   modalityForTask,
-  roundMoney,
+  type ModelModality,
   type ModelTaskStage,
   type ModelTier,
 } from "../../../../lib/models/rules";
+import { testingCreditPrice } from "../../../../lib/models/setup";
 import {
   loadModelConsole,
   ModelStoreError,
@@ -19,6 +20,8 @@ import {
   saveTaskRoute,
   retireModelCatalog,
 } from "../../../../lib/models/store";
+import type { AuthScheme } from "../../../../lib/providers/credentials";
+import { ProviderStoreError, listProviders, openStoredProviderKey, replaceProviderCredential } from "../../../../lib/providers/store";
 
 export type ModelActionState = {
   message: string;
@@ -45,15 +48,6 @@ const saveSchema = z.strictObject({
   displayName: z.string().trim().min(1).max(80),
   modality: modalitySchema,
   tier: tierSchema,
-  endpoint: z
-    .string()
-    .trim()
-    .min(1)
-    .max(300)
-    .refine((value) => !/\s/.test(value)),
-  latestAmountUsd: z.number().finite().nonnegative().max(999999).nullable(),
-  creditPrice: z.number().finite().nonnegative().max(99999999).nullable(),
-  live: z.boolean(),
 });
 
 function failure(error: unknown): ModelActionState {
@@ -62,6 +56,7 @@ function failure(error: unknown): ModelActionState {
   }
   if (error instanceof ApiError) return { message: "You are not a super admin." };
   if (error instanceof ModelStoreError) return { message: storeMessage(error.code) };
+  if (error instanceof ProviderStoreError) return { message: storeMessage(error.code) };
   return { message: initialFailure };
 }
 
@@ -72,11 +67,12 @@ function storeMessage(code: string): string {
   if (code === "invalid_display_name") return "Enter a display name.";
   if (code === "invalid_modality") return "Choose a modality.";
   if (code === "invalid_tier") return "Choose draft or final.";
-  if (code === "invalid_endpoint") return "Enter an endpoint without spaces.";
-  if (code === "invalid_cost") return "Enter a provider cost that is zero or more.";
-  if (code === "invalid_price") return "Enter a credit price that is zero or more.";
-  if (code === "price_not_above_cost") return "A live credit price has to be above the stored cost.";
-  if (code === "invalid_template") return "Paste the request body as a JSON object.";
+  if (code === "invalid_endpoint") return "That model could not be saved.";
+  if (code === "invalid_cost") return "That model could not be saved.";
+  if (code === "invalid_price") return "That model could not be saved.";
+  if (code === "price_not_above_cost") return "That model could not be saved.";
+  if (code === "invalid_template") return "That model could not be saved.";
+  if (code === "encryption_key_missing") return "The server encryption key is not set.";
   if (code === "model_not_found") return "That catalog row could not be found.";
   if (code === "model_retired") return "That catalog row is retired.";
   if (code === "modality_mismatch") return "That row does not match this task.";
@@ -91,49 +87,43 @@ function readText(formData: FormData, name: string): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function readOptionalNumber(formData: FormData, name: string): number | null | undefined {
-  const raw = readText(formData, name);
-  if (raw === "") return null;
-  const value = Number(raw);
-  if (!Number.isFinite(value)) return undefined;
-  return value;
-}
-
-function parseTemplate(raw: string): Record<string, unknown> | null {
-  if (raw === "") return null;
+async function actor(): Promise<{ userId: string } | ModelActionState> {
   try {
-    const value = JSON.parse(raw) as unknown;
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
-    return value as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-}
-
-async function actor(): Promise<ModelActionState | null> {
-  try {
-    await requirePlatformAdmin();
-    return null;
+    const admin = await requirePlatformAdmin();
+    return { userId: admin.userId };
   } catch (error) {
     return failure(error);
   }
+}
+
+async function resolveConnection(input: {
+  providerId: string;
+  name: string;
+  baseUrl: string;
+  authScheme: AuthScheme;
+  modality: ModelModality;
+  secret: string;
+}): Promise<{ endpoint: string; inputTemplate: Record<string, unknown>; keyMode: "sandbox" | "production" | null; message: string } | ModelActionState> {
+  const connected = await connectProviderModel(input);
+  if (!connected.ok) return { message: connected.message };
+  return connected;
 }
 
 export async function saveCatalogRow(
   _previous: ModelActionState,
   formData: FormData,
 ): Promise<ModelActionState> {
-  const denied = await actor();
-  if (denied) return denied;
+  const signedIn = await actor();
+  if (signedIn === null || !("userId" in signedIn)) return signedIn;
 
   const intent = readText(formData, "intent");
   if (intent === "retire") {
     const modelId = readText(formData, "modelId");
-    if (modelId === "") return { message: "That catalog row could not be found." };
+    if (modelId === "") return { message: "That model could not be found." };
     try {
       await retireModelCatalog(modelId);
       revalidatePath("/admin/models");
-      return { message: "Retired the catalog row." };
+      return { message: "Retired the model." };
     } catch (error) {
       return failure(error);
     }
@@ -141,23 +131,12 @@ export async function saveCatalogRow(
 
   if (intent !== "save") return { message: initialFailure };
 
-  const latestAmountUsd = readOptionalNumber(formData, "latestAmountUsd");
-  if (latestAmountUsd === undefined) return { message: "Enter a provider cost that is zero or more." };
-  const creditPrice = readOptionalNumber(formData, "creditPrice");
-  if (creditPrice === undefined) return { message: "Enter a credit price that is zero or more." };
-  const inputTemplate = parseTemplate(readText(formData, "inputTemplate"));
-  if (!inputTemplate) return { message: "Paste the request body as a JSON object." };
-
   const parsed = saveSchema.safeParse({
     modelId: readText(formData, "modelId"),
     providerId: readText(formData, "providerId"),
     displayName: readText(formData, "displayName"),
     modality: readText(formData, "modality"),
     tier: readText(formData, "tier"),
-    endpoint: readText(formData, "endpoint"),
-    latestAmountUsd: roundMoney(latestAmountUsd, 6),
-    creditPrice: roundMoney(creditPrice, 4),
-    live: formData.get("live") === "on",
   });
   if (!parsed.success) {
     const fields = parsed.error.issues.map((issue) => issue.path[0]);
@@ -165,32 +144,91 @@ export async function saveCatalogRow(
     if (fields.includes("displayName")) return { message: "Enter a display name." };
     if (fields.includes("modality")) return { message: "Choose a modality." };
     if (fields.includes("tier")) return { message: "Choose draft or final." };
-    if (fields.includes("endpoint")) return { message: "Enter an endpoint without spaces." };
-    if (fields.includes("latestAmountUsd")) return { message: "Enter a provider cost that is zero or more." };
-    if (fields.includes("creditPrice")) return { message: "Enter a credit price that is zero or more." };
     return { message: initialFailure };
   }
 
-  if (
-    !acceptsLiveCreditPrice({
-      live: parsed.data.live,
-      creditPrice: parsed.data.creditPrice,
-      latestAmountUsd: parsed.data.latestAmountUsd,
-    })
-  ) {
-    return { message: "A live credit price has to be above the stored cost." };
+  let providers: Awaited<ReturnType<typeof listProviders>>;
+  let current: Awaited<ReturnType<typeof loadModelConsole>>;
+  try {
+    [providers, current] = await Promise.all([listProviders(), loadModelConsole()]);
+  } catch (error) {
+    return failure(error);
+  }
+
+  const provider = providers.find((item) => item.id === parsed.data.providerId);
+  if (!provider) return { message: "Choose a provider." };
+
+  const secret = readText(formData, "secret");
+  if (secret !== "" && secret.length < 8) return { message: "Paste a key." };
+
+  let key = secret;
+  if (key === "") {
+    try {
+      const opened = await openStoredProviderKey(provider.id);
+      if (!opened.ok) return { message: "Paste a key." };
+      key = opened.secret;
+    } catch (error) {
+      return failure(error);
+    }
+  }
+  const connected = await resolveConnection({
+    providerId: provider.id,
+    name: provider.name,
+    baseUrl: provider.baseUrl,
+    authScheme: provider.authScheme,
+    modality: parsed.data.modality,
+    secret: key,
+  });
+  if (connected === null || !("endpoint" in connected)) return connected;
+
+  if (secret !== "") {
+    try {
+      await replaceProviderCredential({
+        actorUserId: signedIn.userId,
+        providerId: provider.id,
+        baseUrl: provider.baseUrl,
+        authScheme: provider.authScheme,
+        secret,
+        keyMode: provider.id === "muapi" ? connected.keyMode : null,
+      });
+    } catch (error) {
+      return failure(error);
+    }
   }
 
   try {
-    await saveModelCatalog({
-      ...parsed.data,
-      live: parsed.data.live,
-      inputTemplate,
+    const modelId = await saveModelCatalog({
+      modelId: parsed.data.modelId,
+      providerId: provider.id,
+      displayName: parsed.data.displayName,
+      modality: parsed.data.modality,
+      tier: parsed.data.tier,
+      endpoint: connected.endpoint,
+      latestAmountUsd: null,
+      creditPrice: testingCreditPrice,
+      live: true,
+      inputTemplate: connected.inputTemplate,
     });
+    await fillEmptyRoutes(current, modelId, parsed.data.modality, parsed.data.tier);
     revalidatePath("/admin/models");
-    return { message: "Saved the catalog row." };
+    revalidatePath("/admin/providers");
+    return { message: `${connected.message} Saved ${parsed.data.displayName}.` };
   } catch (error) {
     return failure(error);
+  }
+}
+
+async function fillEmptyRoutes(
+  current: { routes: Array<{ stage: ModelTaskStage; tier: ModelTier; modelId: string }> },
+  modelId: string,
+  modality: ModelModality,
+  tier: ModelTier,
+): Promise<void> {
+  for (const task of modelTasks) {
+    if (task.modality !== modality) continue;
+    const existing = current.routes.find((route) => route.stage === task.stage && route.tier === tier);
+    if (existing) continue;
+    await saveTaskRoute({ stage: task.stage, tier, modelId });
   }
 }
 
@@ -198,8 +236,8 @@ export async function saveRoutes(
   _previous: ModelActionState,
   formData: FormData,
 ): Promise<ModelActionState> {
-  const denied = await actor();
-  if (denied) return denied;
+  const signedIn = await actor();
+  if (signedIn === null || !("userId" in signedIn)) return signedIn;
 
   let current: Awaited<ReturnType<typeof loadModelConsole>>;
   try {

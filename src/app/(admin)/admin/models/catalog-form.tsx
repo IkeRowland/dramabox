@@ -5,6 +5,7 @@ import { PrimaryButton } from "../../../../components/ui/PrimaryButton";
 import { SecondaryButton } from "../../../../components/ui/SecondaryButton";
 import { TextField } from "../../../../components/ui/TextField";
 import type { CatalogRecord, CatalogProvider } from "../../../../lib/models/store";
+import { modalityLabels } from "../../../../lib/models/setup";
 import { modelModalities, modelTiers } from "../../../../lib/models/rules";
 import { saveCatalogRow, type ModelActionState } from "./actions";
 
@@ -13,19 +14,7 @@ const initialState: ModelActionState = null;
 const selectClass =
   "h-10 w-full rounded-control border border-border bg-raised px-3 font-normal text-text outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
-const templateClass =
-  "min-h-28 w-full rounded-control border border-border bg-raised px-3 py-2 font-mono text-sm font-normal text-text outline-none focus-visible:ring-2 focus-visible:ring-accent";
-
-function templateText(value: unknown): string {
-  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-    return JSON.stringify(value, null, 2);
-  }
-  return "";
-}
-
-function amountValue(value: number | null): string {
-  return value === null ? "" : String(value);
-}
+const tierLabels = { draft: "Draft", final: "Final" } as const;
 
 export function CatalogFields({
   idPrefix,
@@ -36,6 +25,10 @@ export function CatalogFields({
   providers: readonly CatalogProvider[];
   row: CatalogRecord | null;
 }) {
+  const savedKey = row?.providerId
+    ? providers.some((provider) => provider.id === row.providerId && provider.keySaved)
+    : false;
+
   return (
     <>
       <input type="hidden" name="modelId" value={row?.id ?? ""} />
@@ -77,7 +70,7 @@ export function CatalogFields({
         >
           {modelModalities.map((modality) => (
             <option key={modality} value={modality}>
-              {modality}
+              {modalityLabels[modality]}
             </option>
           ))}
         </select>
@@ -87,62 +80,24 @@ export function CatalogFields({
         <select id={`${idPrefix}-tier`} name="tier" defaultValue={row?.tier ?? "draft"} className={selectClass}>
           {modelTiers.map((tier) => (
             <option key={tier} value={tier}>
-              {tier}
+              {tierLabels[tier]}
             </option>
           ))}
         </select>
       </label>
       <TextField
-        id={`${idPrefix}-endpoint`}
-        name="endpoint"
-        label="Endpoint"
-        type="text"
-        defaultValue={row?.endpoint ?? ""}
-        autoComplete="off"
+        id={`${idPrefix}-key`}
+        name="secret"
+        label="Key"
+        type="password"
+        autoComplete="new-password"
         spellCheck={false}
-        required
-        maxLength={300}
-      />
-      <TextField
-        id={`${idPrefix}-cost`}
-        name="latestAmountUsd"
-        label="Latest cost"
-        type="number"
-        inputMode="decimal"
-        min={0}
-        step="any"
-        defaultValue={amountValue(row?.latestAmountUsd ?? null)}
-      />
-      <TextField
-        id={`${idPrefix}-price`}
-        name="creditPrice"
-        label="Credit price"
-        type="number"
-        inputMode="decimal"
-        min={0}
-        step="any"
-        defaultValue={amountValue(row?.creditPrice ?? null)}
+        placeholder={savedKey ? "Paste a new key to replace the saved one" : "Paste the key"}
       />
       <p className="text-sm text-text-muted">
-        A live row needs a credit price above the stored cost. Sandbox can stay unpriced.
-      </p>
-      <label className="flex items-center gap-2 text-sm font-medium text-text">
-        <input type="checkbox" name="live" value="on" defaultChecked={row?.liveEnabled ?? false} />
-        Live
-      </label>
-      <label htmlFor={`${idPrefix}-template`} className="flex w-full flex-col gap-2 text-sm font-medium text-text">
-        Request body
-        <textarea
-          id={`${idPrefix}-template`}
-          name="inputTemplate"
-          className={templateClass}
-          defaultValue={templateText(row?.inputTemplate)}
-          spellCheck={false}
-          required
-        />
-      </label>
-      <p className="text-sm text-text-muted">
-        Stored as the catalog input template. Paste the request-body document.
+        {savedKey
+          ? "A key is already saved for this provider. Leave this blank to keep it."
+          : "Paste the key from the provider. Leave it blank when that provider already has a saved key."}
       </p>
     </>
   );
@@ -161,7 +116,7 @@ export function AddCatalogForm({ providers }: { providers: readonly CatalogProvi
         </p>
       ) : null}
       <PrimaryButton type="submit" disabled={pending} className="self-start">
-        {pending ? "Saving…" : "Add row"}
+        {pending ? "Saving…" : "Add model"}
       </PrimaryButton>
     </form>
   );
@@ -181,10 +136,6 @@ export function EditCatalogForm({
     row.displayName,
     row.modality,
     row.tier,
-    row.endpoint,
-    row.latestAmountUsd ?? "",
-    row.creditPrice ?? "",
-    row.liveEnabled ? "live" : "sandbox",
     row.retiredAt ?? "",
   ].join(":");
 
@@ -202,7 +153,7 @@ export function EditCatalogForm({
       ) : null}
       <div className="flex flex-wrap gap-2">
         <PrimaryButton type="submit" name="intent" value="save" disabled={pending}>
-          {pending ? "Saving…" : "Save row"}
+          {pending ? "Saving…" : "Save"}
         </PrimaryButton>
         <SecondaryButton type="submit" name="intent" value="retire" disabled={pending}>
           Retire

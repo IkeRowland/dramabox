@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes, type CipherKey } from "n
 export const CREDENTIAL_KEY_ENV = "PROVIDER_CREDENTIAL_KEY";
 export const MUAPI_ENV = "MUAPI_API_KEY";
 
-export const BUILT_IN_ORDER = ["muapi", "grok", "gemini", "openai", "fal"] as const;
+export const BUILT_IN_ORDER = ["muapi", "grok", "gemini", "openai"] as const;
 
 export type AuthScheme = "bearer" | "x-api-key";
 export type ProviderKind = "built_in" | "custom";
@@ -155,7 +155,7 @@ export function probeUrl(providerId: string, baseUrl: string, kind: ProviderKind
     if (base.includes("/v1beta")) return `${base}/models`;
     return `${base}/v1beta/models`;
   }
-  if (providerId === "openai" || providerId === "grok" || providerId === "fal") {
+  if (providerId === "openai" || providerId === "grok") {
     if (base.endsWith("/models")) return base;
     return `${base}/models`;
   }
@@ -169,7 +169,6 @@ export function authHeaders(
 ): Record<string, string> {
   if (scheme === "bearer") return { Authorization: `Bearer ${secret}` };
   if (providerId === "gemini") return { "x-goog-api-key": secret };
-  if (providerId === "fal") return { Authorization: `Key ${secret}` };
   return { "x-api-key": secret };
 }
 

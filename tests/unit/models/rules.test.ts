@@ -167,7 +167,12 @@ test("the catalog migration rejects a live price at cost and does not seed a mod
   const pill = readFileSync("src/components/studio/ModelPill.tsx", "utf8");
   const bar = readFileSync("src/components/studio/StudioTopBar.tsx", "utf8");
   const joined = [page, form, routes, actions, pill, bar].join("\n");
-  expect(form).toContain("Request body");
+  expect(form).toContain("Display name");
+  expect(form).toContain("Modality");
+  expect(form).toContain('label="Key"');
+  expect(form).not.toContain("Request body");
+  expect(form).not.toContain("Latest cost");
+  expect(form).not.toContain("Credit price");
   expect(routes).toContain("modelTasks");
   expect(pill).toContain("modelMenuRows");
   expect(pill).toContain("Draft");
