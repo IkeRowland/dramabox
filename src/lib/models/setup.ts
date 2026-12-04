@@ -19,6 +19,8 @@ export type ListedModel = {
   endpoint: string;
   modality: ModelModality;
   promptOnly: boolean;
+  costUsd: number | null;
+  unit: string | null;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -27,6 +29,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
+}
+
+function usdCost(value: unknown): number | null {
+  const parsed = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
+  if (!Number.isFinite(parsed) || parsed < 0) return null;
+  return parsed;
 }
 
 function entries(body: unknown): unknown[] {
@@ -85,11 +93,14 @@ export function muapiModels(body: unknown): ListedModel[] {
     const id = text(entry.id) || text(entry.name) || raw;
     if (!modality || !endpoint || id === "") continue;
     const required = entry.required_fields;
+    const dynamic = entry.dynamic_pricing === true;
     listed.push({
       id,
       endpoint,
       modality,
       promptOnly: Array.isArray(required) && required.length === 1 && required[0] === "prompt",
+      costUsd: usdCost(entry.cost),
+      unit: dynamic ? "starting catalog price, final bill can differ" : "per call",
     });
   }
   return listed;
@@ -101,13 +112,20 @@ export function compatibleModels(body: unknown, modality: ModelModality, call: s
     if (typeof entry === "string") {
       const id = entry.trim();
       if (id === "") continue;
-      listed.push({ id, endpoint: call, modality, promptOnly: modality === "chat" });
+      listed.push({ id, endpoint: call, modality, promptOnly: modality === "chat", costUsd: null, unit: null });
       continue;
     }
     if (!isRecord(entry)) continue;
     const id = text(entry.id) || text(entry.name) || text(entry.voice_id);
     if (id === "") continue;
-    listed.push({ id, endpoint: call, modality, promptOnly: modality === "chat" });
+    listed.push({
+      id,
+      endpoint: call,
+      modality,
+      promptOnly: modality === "chat",
+      costUsd: usdCost(entry.cost),
+      unit: entry.cost == null ? null : "per call",
+    });
   }
   return listed;
 }
@@ -168,7 +186,7 @@ export function grokModels(body: unknown, listedAs: ModelModality | "mixed", cal
     if (id === "") continue;
     const modality = listedAs === "mixed" ? grokKind(entry) : listedAs;
     if (modality === "skip") continue;
-    listed.push({ id, endpoint: call, modality, promptOnly: modality === "chat" });
+    listed.push({ id, endpoint: call, modality, promptOnly: modality === "chat", costUsd: null, unit: null });
   }
   return listed;
 }

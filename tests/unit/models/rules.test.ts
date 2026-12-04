@@ -162,18 +162,18 @@ test("the catalog migration rejects a live price at cost and does not seed a mod
 
   const page = readFileSync("src/app/(admin)/admin/models/page.tsx", "utf8");
   const form = readFileSync("src/app/(admin)/admin/models/catalog-form.tsx", "utf8");
-  const routes = readFileSync("src/app/(admin)/admin/models/route-form.tsx", "utf8");
+  const plan = readFileSync("src/lib/models/plan.ts", "utf8");
   const actions = readFileSync("src/app/(admin)/admin/models/actions.ts", "utf8");
   const pill = readFileSync("src/components/studio/ModelPill.tsx", "utf8");
   const bar = readFileSync("src/components/studio/StudioTopBar.tsx", "utf8");
-  const joined = [page, form, routes, actions, pill, bar].join("\n");
-  expect(form).toContain("Display name");
-  expect(form).toContain("Modality");
-  expect(form).toContain('label="Key"');
+  const joined = [page, form, plan, actions, pill, bar].join("\n");
+  expect(form).toContain("Markup");
+  expect(form).toContain("MuAPI key");
+  expect(form).toContain("Grok key");
   expect(form).not.toContain("Request body");
   expect(form).not.toContain("Latest cost");
   expect(form).not.toContain("Credit price");
-  expect(routes).toContain("modelTasks");
+  expect(plan).toContain("modelTasks");
   expect(pill).toContain("modelMenuRows");
   expect(pill).toContain("Draft");
   expect(pill).toContain("Final");

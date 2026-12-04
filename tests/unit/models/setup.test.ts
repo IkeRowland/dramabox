@@ -8,7 +8,19 @@ import {
   promptTemplate,
   type ListedModel,
 } from "../../../src/lib/models/setup";
+import { customerCredits, grokStartingQuote } from "../../../src/lib/billing/markup";
 import { BUILT_IN_ORDER } from "../../../src/lib/providers/credentials";
+
+test("a 50 percent markup turns provider USD into cent credits", () => {
+  expect(customerCredits(0.04, 50)).toBe(6);
+  expect(customerCredits(0.008, 50)).toBe(1.2);
+  expect(grokStartingQuote("grok-4.7", "chat")).toEqual({
+    usd: 0.008,
+    unit: "1,000 input tokens and 1,000 output tokens",
+  });
+  expect(grokStartingQuote("grok-imagine-image-2.0", "image")?.usd).toBe(0.04);
+  expect(grokStartingQuote("grok-4.7", "lipsync")).toBeNull();
+});
 
 test("a chat template still builds a prompt body", () => {
   const template = promptTemplate("grok-4.7", "https://api.x.ai/v1/responses");
@@ -24,10 +36,10 @@ test("MuAPI key info distinguishes sandbox from production", () => {
 test("Grok chat prefers grok-4.7 and skips image and video models", () => {
   const call = grokCall("https://api.x.ai/v1", "chat");
   const models: ListedModel[] = [
-    { id: "grok-imagine-image", endpoint: call ?? "", modality: "image", promptOnly: false },
-    { id: "grok-4.7", endpoint: call ?? "", modality: "chat", promptOnly: true },
-    { id: "latest", endpoint: call ?? "", modality: "chat", promptOnly: true },
-    { id: "grok-video", endpoint: call ?? "", modality: "video", promptOnly: false },
+    { id: "grok-imagine-image", endpoint: call ?? "", modality: "image", promptOnly: false, costUsd: 0.02, unit: "one 1K image" },
+    { id: "grok-4.7", endpoint: call ?? "", modality: "chat", promptOnly: true, costUsd: null, unit: null },
+    { id: "latest", endpoint: call ?? "", modality: "chat", promptOnly: true, costUsd: null, unit: null },
+    { id: "grok-video", endpoint: call ?? "", modality: "video", promptOnly: false, costUsd: 0.05, unit: "1 second at 480p" },
   ];
   expect(pickModel(models, "chat")?.id).toBe("grok-4.7");
   expect(pickModel(models, "lipsync")).toBeNull();

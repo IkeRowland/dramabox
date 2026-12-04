@@ -1,3 +1,4 @@
+import { grokStartingQuote } from "../billing/markup";
 import { authHeaders, probeUrl, type AuthScheme, type KeyMode, type ProviderKind } from "../providers/credentials";
 import type { ModelModality } from "./rules";
 import {
@@ -20,6 +21,8 @@ export type ConnectedModel = {
   endpoint: string;
   inputTemplate: Record<string, unknown>;
   keyMode: KeyMode | null;
+  costUsd: number | null;
+  unit: string | null;
   message: string;
 };
 
@@ -69,18 +72,60 @@ function rejected(name: string, status: number | null): ConnectFailure {
   return { ok: false, message: `${name} did not accept the key.` };
 }
 
-function ready(model: ListedModel, keyMode: KeyMode | null, message: string): ConnectedModel | ConnectFailure {
-  const endpoint = muapiEndpoint(model.endpoint) ?? model.endpoint;
+function withProviderPrice(providerId: string, model: ListedModel): ListedModel {
+  if (model.costUsd != null || providerId !== "grok") return model;
+  const quote = grokStartingQuote(model.id, model.modality);
+  if (!quote) return model;
+  return { ...model, costUsd: quote.usd, unit: quote.unit };
+}
+
+function ready(
+  providerId: string,
+  model: ListedModel,
+  keyMode: KeyMode | null,
+  message: string,
+): ConnectedModel | ConnectFailure {
+  const priced = withProviderPrice(providerId, model);
+  const endpoint = muapiEndpoint(priced.endpoint) ?? priced.endpoint;
   if (/\s/.test(endpoint) || endpoint.length > 300) {
     return { ok: false, message: "That model could not be saved." };
   }
   return {
     ok: true,
     endpoint,
-    inputTemplate: promptTemplate(model.id, endpoint),
+    inputTemplate: {
+      ...promptTemplate(priced.id, endpoint),
+      providerCostUsd: priced.costUsd,
+      chargeUnit: priced.unit,
+    },
     keyMode,
+    costUsd: priced.costUsd,
+    unit: priced.unit,
     message,
   };
+}
+
+export async function readMuapiCatalog(input: {
+  name: string;
+  baseUrl: string;
+  secret: string;
+  fetchImpl?: FetchLike;
+}): Promise<{ ok: true; keyMode: KeyMode; models: ListedModel[]; message: string } | ConnectFailure> {
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const origin = originOf(input.baseUrl);
+  if (!origin) return { ok: false, message: `${input.name} could not be reached.` };
+  const headers = authHeaders("muapi", "x-api-key", input.secret);
+  const info = await getJson(`${origin}/api/v1/key/info`, headers, fetchImpl);
+  if (!info || info.status !== 200) return rejected(input.name, info?.status ?? null);
+  const keyMode = muapiKeyMode(info.json);
+  if (!keyMode) return { ok: false, message: "MuAPI did not identify this key as sandbox or production." };
+  const native = await getJson(`${origin}/api/v1/models`, headers, fetchImpl);
+  const models = native && native.status === 200 ? muapiModels(native.json) : [];
+  const message =
+    keyMode === "sandbox"
+      ? "MuAPI accepted the sandbox key."
+      : "MuAPI accepted the production key. Sandbox jobs will not spend it.";
+  return { ok: true, keyMode, models, message };
 }
 
 async function connectMuapi(input: {
@@ -105,7 +150,7 @@ async function connectMuapi(input: {
       keyMode === "sandbox"
         ? "MuAPI accepted the sandbox key."
         : "MuAPI accepted the production key. Sandbox jobs will not spend it.";
-    return ready(nativePick, keyMode, message);
+    return ready("muapi", nativePick, keyMode, message);
   }
 
   if (input.modality === "chat" || input.modality === "image") {
@@ -126,7 +171,7 @@ async function connectMuapi(input: {
         keyMode === "sandbox"
           ? "MuAPI accepted the sandbox key."
           : "MuAPI accepted the production key. Sandbox jobs will not spend it.";
-      return ready(pick, keyMode, message);
+      return ready("muapi", pick, keyMode, message);
     }
   }
 
@@ -149,7 +194,7 @@ async function connectGrok(input: {
   if (!call) return { ok: false, message: "xAI Grok has no lip-sync model." };
 
   const fromGeneral = pickModel(grokModels(listed.json, "mixed", call), input.modality);
-  if (fromGeneral) return ready(fromGeneral, null, "xAI Grok accepted the key.");
+  if (fromGeneral) return ready("grok", fromGeneral, null, "xAI Grok accepted the key.");
 
   const specificPath =
     input.modality === "chat"
@@ -165,13 +210,13 @@ async function connectGrok(input: {
       specific && specific.status === 200
         ? pickModel(grokModels(specific.json, input.modality, call), input.modality)
         : null;
-    if (pick) return ready(pick, null, "xAI Grok accepted the key.");
+    if (pick) return ready("grok", pick, null, "xAI Grok accepted the key.");
   }
 
   if (input.modality === "voice") {
     const voices = await getJson(`${root}/tts/voices`, headers, input.fetchImpl);
     const pick = voices && voices.status === 200 ? pickModel(voiceIds(voices.json, call), "voice") : null;
-    if (pick) return ready(pick, null, "xAI Grok accepted the key.");
+    if (pick) return ready("grok", pick, null, "xAI Grok accepted the key.");
   }
 
   return {
@@ -215,7 +260,15 @@ export async function connectProviderModel(input: {
   if (!probed || probed.status !== 200) return rejected(input.name, probed?.status ?? null);
   const endpoint = genericCall(input.providerId, input.baseUrl, input.modality);
   return ready(
-    { id: input.name, endpoint, modality: input.modality, promptOnly: input.modality === "chat" },
+    input.providerId,
+    {
+      id: input.name,
+      endpoint,
+      modality: input.modality,
+      promptOnly: input.modality === "chat",
+      costUsd: null,
+      unit: null,
+    },
     null,
     `${input.name} accepted the key.`,
   );

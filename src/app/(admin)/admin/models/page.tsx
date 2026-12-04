@@ -2,12 +2,12 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { ApiError } from "../../../../lib/auth/require-member";
 import { requirePlatformAdmin } from "../../../../lib/auth/require-platform-admin";
-import { modalityLabels } from "../../../../lib/models/setup";
-import { ModelStoreError, loadModelConsole, type CatalogProvider } from "../../../../lib/models/store";
+import { customerCredits } from "../../../../lib/billing/markup";
+import { markupFromTemplates, planSlotOf, productionPlan, slotQuote, taskLabels } from "../../../../lib/models/plan";
+import { ModelStoreError, loadModelConsole } from "../../../../lib/models/store";
 import { maskedSuffix } from "../../../../lib/providers/credentials";
 import { listProviders } from "../../../../lib/providers/store";
-import { AddCatalogForm, EditCatalogForm } from "./catalog-form";
-import { RouteForm } from "./route-form";
+import { ProviderPlanForm } from "./catalog-form";
 
 export default function ModelsPage() {
   return (
@@ -49,20 +49,20 @@ export async function ModelsConsole() {
         : "The catalog could not be loaded.";
   }
   if (directoryResult.status === "fulfilled") directory = directoryResult.value;
-  const savedKeys = new Map(directory.map((provider) => [provider.id, provider.secretSuffix]));
-  const providers: CatalogProvider[] = (consoleData?.providers ?? []).map((provider) => ({
-    ...provider,
-    keySaved: (savedKeys.get(provider.id) ?? null) !== null,
-  }));
+
   const rows = consoleData?.rows ?? [];
+  const markup = markupFromTemplates(rows.map((row) => row.inputTemplate));
+  const muapi = directory.find((provider) => provider.id === "muapi");
+  const grok = directory.find((provider) => provider.id === "grok");
 
   return (
     <main className="mx-auto flex w-full max-w-[880px] flex-col gap-4 px-6 py-8">
       <section className="flex flex-col gap-2 rounded-card bg-raised p-6 shadow-card">
         <h1 className="text-sm font-medium text-text">Models</h1>
         <p className="text-sm text-text-muted">
-          Choose a provider, name the model, pick what it makes, and paste the key. Saving checks the
-          key and fills any empty task of that kind. Ingest and merge are not model tasks.
+          MuAPI is the approved path. Grok is the draft path, called directly so a preview does not pay MuAPI&apos;s
+          markup. Paste both keys and set the markup. Final rewrites, draft lines, and lip-sync are included because
+          every task needs a model, and Grok cannot lip-sync a line that was already approved.
         </p>
       </section>
 
@@ -73,66 +73,54 @@ export async function ModelsConsole() {
       ) : (
         <>
           <section className="flex flex-col gap-3 rounded-card bg-raised p-6 shadow-card">
-            <h2 className="text-sm font-medium text-text">Add a model</h2>
-            <AddCatalogForm providers={providers} />
-          </section>
-
-          <section className="flex flex-col gap-4">
-            <h2 className="text-sm font-medium text-text">Saved models</h2>
-            {rows.length === 0 ? (
-              <p className="text-sm text-text-muted">No models yet.</p>
-            ) : (
-              <ul className="flex flex-col gap-4">
-                {rows.map((row) => (
-                  <li key={row.id} className="flex flex-col gap-4 rounded-card bg-raised p-6 shadow-card">
-                    <div className="flex flex-col gap-2">
-                      <h3 className="text-sm font-medium text-text">
-                        {row.displayName === "" ? "Untitled model" : row.displayName}
-                      </h3>
-                      <dl className="grid gap-2 text-sm sm:grid-cols-2">
-                        <div>
-                          <dt className="text-text-muted">Provider</dt>
-                          <dd className="text-text">{row.providerName ?? "—"}</dd>
-                        </div>
-                        <div>
-                          <dt className="text-text-muted">Modality</dt>
-                          <dd className="text-text">{modalityLabels[row.modality]}</dd>
-                        </div>
-                        <div>
-                          <dt className="text-text-muted">Tier</dt>
-                          <dd className="text-text">{row.tier === "draft" ? "Draft" : "Final"}</dd>
-                        </div>
-                        <div>
-                          <dt className="text-text-muted">Key</dt>
-                          <dd className="text-text">
-                            {maskedSuffix(row.providerId ? (savedKeys.get(row.providerId) ?? null) : null)}
-                          </dd>
-                        </div>
-                      </dl>
-                    </div>
-                    <EditCatalogForm providers={providers} row={row} />
-                  </li>
-                ))}
-              </ul>
-            )}
+            <h2 className="text-sm font-medium text-text">Keys and markup</h2>
+            <ProviderPlanForm
+              markup={markup}
+              muapiSaved={maskedSuffix(muapi?.secretSuffix ?? null)}
+              grokSaved={maskedSuffix(grok?.secretSuffix ?? null)}
+            />
+            {muapi?.keyMode === "production" ? (
+              <p className="text-sm text-text-muted">
+                The saved MuAPI key is a production key. Sandbox jobs will not spend it.
+              </p>
+            ) : null}
           </section>
 
           <section className="flex flex-col gap-3 rounded-card bg-raised p-6 shadow-card">
-            <h2 className="text-sm font-medium text-text">Task routes</h2>
-            <p className="text-sm text-text-muted">
-              A saved model fills each empty task of its modality and tier. Change a task here when you
-              want a different model.
-            </p>
-            <RouteForm
-              rows={rows.map((row) => ({
-                id: row.id,
-                modality: row.modality,
-                displayName: row.displayName,
-                liveEnabled: row.liveEnabled,
-                retiredAt: row.retiredAt,
-              }))}
-              routes={consoleData?.routes ?? []}
-            />
+            <h2 className="text-sm font-medium text-text">Assigned tasks</h2>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="text-text-muted">
+                    <th className="py-2 pr-3 font-medium">Tasks</th>
+                    <th className="py-2 pr-3 font-medium">Tier</th>
+                    <th className="py-2 pr-3 font-medium">Provider</th>
+                    <th className="py-2 pr-3 font-medium">Model</th>
+                    <th className="py-2 pr-3 font-medium">Use</th>
+                    <th className="py-2 font-medium">Credits</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {productionPlan.map((slot) => {
+                    const saved = rows.find(
+                      (row) => row.retiredAt === null && planSlotOf(row.inputTemplate) === slot.slot,
+                    );
+                    const quote = slotQuote(slot, saved?.latestAmountUsd ?? null);
+                    const credits = saved?.creditPrice ?? customerCredits(quote.usd, markup);
+                    return (
+                      <tr key={slot.slot} className="border-t border-border text-text">
+                        <td className="py-2 pr-3">{taskLabels(slot.stages)}</td>
+                        <td className="py-2 pr-3">{slot.tier === "draft" ? "Draft" : "Final"}</td>
+                        <td className="py-2 pr-3">{slot.providerId === "muapi" ? "MuAPI" : "Grok"}</td>
+                        <td className="py-2 pr-3">{slot.displayName}</td>
+                        <td className="py-2 pr-3">{slot.purpose}</td>
+                        <td className="py-2">{credits ?? "—"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </section>
         </>
       )}
