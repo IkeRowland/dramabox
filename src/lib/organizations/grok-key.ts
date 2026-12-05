@@ -9,6 +9,7 @@ import {
 
 export const XAI_MODELS_URL = "https://api.x.ai/v1/models";
 export const XAI_API_KEY_URL = "https://api.x.ai/v1/api-key";
+export const XAI_MANAGEMENT_VALIDATION_URL = "https://management-api.x.ai/auth/management-keys/validation";
 export const rejectedGrokKeyMessage = "The key was rejected.";
 export const uncheckedGrokKeyMessage = "The key could not be checked.";
 export const grokBalanceUnavailable = "The Grok balance could not be loaded.";
@@ -16,7 +17,13 @@ export const grokBalanceUnavailable = "The Grok balance could not be loaded.";
 const teamIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type OrganizationGrokKeyStatus =
-  | { ok: true; saved: boolean; suffix: string | null; updatedAt: string | null }
+  | {
+      ok: true;
+      saved: boolean;
+      suffix: string | null;
+      updatedAt: string | null;
+      managementSaved: boolean;
+    }
   | { ok: false };
 
 export type OpenedOrganizationGrokKey =
@@ -35,17 +42,24 @@ export async function readOrganizationGrokKeyStatus(
   const supabase = await createClient();
   const result = await supabase
     .from("organization_grok_keys")
-    .select("secret_suffix, updated_at")
+    .select("secret_suffix, updated_at, management_suffix")
     .eq("organization_id", organizationId)
     .maybeSingle();
 
   if (result.error) return { ok: false };
-  if (!result.data) return { ok: true, saved: false, suffix: null, updatedAt: null };
+  if (!result.data) return { ok: true, saved: false, suffix: null, updatedAt: null, managementSaved: false };
 
   const suffix = result.data.secret_suffix;
   const updatedAt = result.data.updated_at;
+  const managementSuffix = result.data.management_suffix;
   if (typeof suffix !== "string" || typeof updatedAt !== "string") return { ok: false };
-  return { ok: true, saved: true, suffix, updatedAt };
+  return {
+    ok: true,
+    saved: true,
+    suffix,
+    updatedAt,
+    managementSaved: typeof managementSuffix === "string" && managementSuffix.length === 4,
+  };
 }
 
 export async function checkOrganizationGrokKey(
@@ -84,6 +98,28 @@ export async function storeCheckedOrganizationGrokKey(input: {
   if (!key) return { ok: false, message: "The server encryption key is not set." };
 
   const checked = await checkOrganizationGrokKey(trimmed, input.fetchImpl);
+  if (!checked.ok) return checked;
+
+  const suffix = secretSuffix(trimmed);
+  if (suffix.length !== 4) return { ok: false, message: "Paste a key." };
+
+  await input.replace(encryptSecret(trimmed, key), suffix);
+  return { ok: true };
+}
+
+export async function storeCheckedOrganizationGrokManagementKey(input: {
+  secret: string;
+  replace: ReplaceGrokKey;
+  fetchImpl?: typeof fetch;
+  credentialKey?: Buffer | null;
+}): Promise<{ ok: true } | { ok: false; message: string }> {
+  const trimmed = input.secret.trim();
+  if (trimmed.length < 8) return { ok: false, message: "Paste a key." };
+
+  const key = input.credentialKey === undefined ? loadCredentialKey() : input.credentialKey;
+  if (!key) return { ok: false, message: "The server encryption key is not set." };
+
+  const checked = await checkManagementKey(trimmed, input.fetchImpl);
   if (!checked.ok) return checked;
 
   const suffix = secretSuffix(trimmed);
@@ -206,24 +242,78 @@ async function readJson(
   }
 }
 
-export async function readGrokAccountBalance(
+export function prepaidBalanceUrl(teamId: string): string {
+  return `https://management-api.x.ai/v1/billing/teams/${teamId}/prepaid/balance`;
+}
+
+export async function checkManagementKey(
   secret: string,
   fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  try {
+    const response = await fetchImpl(XAI_MANAGEMENT_VALIDATION_URL, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${secret}` },
+      redirect: "manual",
+      cache: "no-store",
+      signal: AbortSignal.timeout(12_000),
+    });
+    await response.body?.cancel().catch(() => undefined);
+    if (response.status === 200) return { ok: true };
+    if (response.status === 401 || response.status === 403) {
+      return { ok: false, message: rejectedGrokKeyMessage };
+    }
+    return { ok: false, message: uncheckedGrokKeyMessage };
+  } catch {
+    return { ok: false, message: uncheckedGrokKeyMessage };
+  }
+}
+
+export async function readGrokAccountBalance(
+  inferenceSecret: string,
+  managementSecret: string | null,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<{ ok: true; usd: number } | { ok: false }> {
-  const keyInfo = await readJson(secret, XAI_API_KEY_URL, fetchImpl);
+  const keyInfo = await readJson(inferenceSecret, XAI_API_KEY_URL, fetchImpl);
   if (keyInfo === null) return { ok: false };
   const direct = readRemainingUsd(keyInfo);
   if (direct !== null) return { ok: true, usd: direct };
+  if (!managementSecret) return { ok: false };
   const teamId = readTeamId(keyInfo);
   if (!teamId) return { ok: false };
-  const prepaid = await readJson(
-    secret,
-    `https://management-api.x.ai/v1/billing/teams/${teamId}/prepaid/balance`,
-    fetchImpl,
-  );
+  const prepaid = await readJson(managementSecret, prepaidBalanceUrl(teamId), fetchImpl);
   if (prepaid === null) return { ok: false };
   const usd = readPrepaidUsd(prepaid);
   return usd === null ? { ok: false } : { ok: true, usd };
+}
+
+export async function openOrganizationGrokManagementKey(
+  organizationId: string,
+): Promise<OpenedOrganizationGrokKey> {
+  let admin: ReturnType<typeof createAdminClient>;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { ok: false, reason: "unreadable" };
+  }
+
+  const result = await admin
+    .from("organization_grok_keys")
+    .select("management_ciphertext")
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+
+  if (result.error) return { ok: false, reason: "unreadable" };
+  const ciphertext = result.data?.management_ciphertext;
+  if (typeof ciphertext !== "string" || ciphertext === "") return { ok: false, reason: "missing" };
+
+  const key = loadCredentialKey();
+  if (!key) return { ok: false, reason: "unreadable" };
+  try {
+    return { ok: true, secret: decryptSecret(ciphertext, key) };
+  } catch {
+    return { ok: false, reason: "unreadable" };
+  }
 }
 
 export async function readOrganizationGrokBalance(
@@ -232,5 +322,6 @@ export async function readOrganizationGrokBalance(
 ): Promise<{ ok: true; usd: number } | { ok: false }> {
   const opened = await openOrganizationGrokKey(organizationId);
   if (!opened.ok) return { ok: false };
-  return readGrokAccountBalance(opened.secret, fetchImpl);
+  const management = await openOrganizationGrokManagementKey(organizationId);
+  return readGrokAccountBalance(opened.secret, management.ok ? management.secret : null, fetchImpl);
 }

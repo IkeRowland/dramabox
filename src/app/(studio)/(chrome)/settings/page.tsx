@@ -33,7 +33,7 @@ import { InviteMemberForm } from "./invite-member-form";
 import { RemoveBannedWordForm } from "./remove-banned-word-form";
 import { RemoveMemberForm } from "./remove-member-form";
 import { VisualStyleCard } from "./visual-style-card";
-import { GrokKeyForm, RemoveGrokKeyButton } from "./grok-key-form";
+import { GrokKeyForm, ManagementKeyForm, RemoveGrokKeyButton } from "./grok-key-form";
 import { ThemeForm } from "./theme-form";
 
 type ListedMember = {
@@ -465,9 +465,14 @@ async function SettingsContent({
           </p>
         ) : grokStatus.saved ? (
           <div className="flex flex-col gap-4">
-            <p className="text-sm text-text">
-              {grokBalance?.ok ? grokApiBalanceLabel(grokBalance.usd) : grokBalanceUnavailable}
-            </p>
+            {grokBalance?.ok ? (
+              <p className="text-sm text-text">{grokApiBalanceLabel(grokBalance.usd)}</p>
+            ) : grokStatus.managementSaved ? (
+              <p role="alert" className="text-sm text-text">
+                {grokBalanceUnavailable}
+              </p>
+            ) : null}
+            {isOwner && !grokBalance?.ok ? <ManagementKeyForm /> : null}
             {isOwner ? (
               <RemoveGrokKeyButton />
             ) : (
