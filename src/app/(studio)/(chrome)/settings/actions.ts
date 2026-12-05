@@ -8,7 +8,13 @@ import { spawnSubmit } from "../../../../lib/jobs/spawn-submit";
 import { readReferencePage } from "../../../../lib/prompts/style-page";
 import { normalizeBannedWord } from "../../../../lib/settings/banned-word";
 import { mapPromptPackError, normalizePromptPack } from "../../../../lib/settings/prompt-pack";
-import { storeOwnerReferenceFile } from "../../../../lib/styles/reference-file";
+import {
+  referenceKindForFile,
+  referenceLimitMessage,
+  tooManyReferenceClipsMessage,
+  tooManyReferenceImagesMessage,
+} from "../../../../lib/styles/reference-limits";
+import { removeOwnerReferenceFile, storeOwnerReferenceFile } from "../../../../lib/styles/reference-file";
 import { createClient } from "../../../../lib/supabase/server";
 
 const createOrganizationSchema = z.strictObject({
@@ -52,7 +58,7 @@ const developVisualStyleSchema = z.strictObject({
 
 const addStyleReferenceSchema = z.strictObject({
   styleId: z.uuid(),
-  referenceKind: z.string(),
+  referenceKind: z.string().optional(),
   referenceRole: z.string(),
   takeNote: z.string().optional(),
   leaveNote: z.string().optional(),
@@ -96,6 +102,10 @@ const deletePromptPackSchema = z.strictObject({
 export type SettingsActionState = {
   message: string;
 } | null;
+
+export type CreatedVisualStyle = {
+  styleId: string;
+};
 
 function unrecognized(error: z.ZodError): boolean {
   return error.issues.some((issue) => issue.code === "unrecognized_keys");
@@ -296,6 +306,12 @@ function mapPreferenceError(message: string): string {
   if (code === "invalid_reference") {
     return "That reference could not be saved.";
   }
+  if (code.includes("too_many_reference_images")) {
+    return tooManyReferenceImagesMessage();
+  }
+  if (code.includes("too_many_reference_clips")) {
+    return tooManyReferenceClipsMessage();
+  }
   if (code === "blank_prompt") {
     return "The develop result was blank.";
   }
@@ -416,6 +432,15 @@ async function saveOwnerReference(
     if (sourceUrl === "") return "Enter a reference link.";
   } else {
     if (!(file instanceof File) || file.size === 0) return "Choose an image or a clip.";
+    const counts = await ownerReferenceCounts(styleId);
+    if ("message" in counts) return counts.message;
+    const limited = referenceLimitMessage(
+      counts.images,
+      counts.clips,
+      kind === "image" ? 1 : 0,
+      kind === "clip" ? 1 : 0,
+    );
+    if (limited) return limited;
     const stored = await storeOwnerReferenceFile({
       organizationId,
       styleId,
@@ -437,14 +462,108 @@ async function saveOwnerReference(
     source_url: sourceUrl,
     storage_path: storagePath,
   });
-  if (error) return mapPreferenceError(error.message);
+  if (error) {
+    if (storagePath) await removeOwnerReferenceFile(storagePath);
+    return mapPreferenceError(error.message);
+  }
   return null;
+}
+
+function referenceFiles(formData: FormData): File[] {
+  return formData
+    .getAll("referenceFile")
+    .filter((entry): entry is File => entry instanceof File && entry.size > 0);
+}
+
+async function saveOwnerReferences(
+  organizationId: string,
+  styleId: string,
+  input: {
+    referenceRole?: string;
+    takeNote?: string;
+    leaveNote?: string;
+    rightsConfirmed?: string;
+    sourceUrl?: string;
+  },
+  formData: FormData,
+): Promise<{ ok: true; saved: number } | { ok: false; message: string }> {
+  const files = referenceFiles(formData);
+  const sourceUrl = input.sourceUrl?.trim() ?? "";
+  if (files.length === 0 && sourceUrl === "") return { ok: true, saved: 0 };
+
+  const counts = await ownerReferenceCounts(styleId);
+  if ("message" in counts) return { ok: false, message: counts.message };
+
+  let images = 0;
+  let clips = 0;
+  const planned: Array<{ kind: "image" | "clip"; file: File }> = [];
+  for (const file of files) {
+    const kind = referenceKindForFile(file.type);
+    if (kind === null) return { ok: false, message: "Choose an image or a clip." };
+    if (kind === "image") images += 1;
+    else clips += 1;
+    planned.push({ kind, file });
+  }
+  const limited = referenceLimitMessage(counts.images, counts.clips, images, clips);
+  if (limited) return { ok: false, message: limited };
+
+  const shared = {
+    referenceRole: input.referenceRole,
+    takeNote: input.takeNote,
+    leaveNote: input.leaveNote,
+    rightsConfirmed: input.rightsConfirmed,
+  };
+  let saved = 0;
+  for (const item of planned) {
+    const error = await saveOwnerReference(
+      organizationId,
+      styleId,
+      { ...shared, referenceKind: item.kind, sourceUrl: "" },
+      item.file,
+    );
+    if (error) {
+      return { ok: false, message: saved > 0 ? `${error} Some references were saved.` : error };
+    }
+    saved += 1;
+  }
+
+  if (sourceUrl !== "") {
+    const error = await saveOwnerReference(
+      organizationId,
+      styleId,
+      { ...shared, referenceKind: "url", sourceUrl },
+      null,
+    );
+    if (error) {
+      return { ok: false, message: saved > 0 ? `${error} Some references were saved.` : error };
+    }
+    saved += 1;
+  }
+
+  return { ok: true, saved };
+}
+
+async function ownerReferenceCounts(
+  styleId: string,
+): Promise<{ images: number; clips: number } | { message: string }> {
+  const supabase = await createClient();
+  const listed = await supabase
+    .from("visual_style_references")
+    .select("kind")
+    .eq("style_id", styleId)
+    .eq("origin", "owner");
+  if (listed.error) return { message: "That reference could not be saved." };
+  const rows = (listed.data ?? []) as Array<{ kind?: string }>;
+  return {
+    images: rows.filter((row) => row.kind === "image").length,
+    clips: rows.filter((row) => row.kind === "clip").length,
+  };
 }
 
 export async function addVisualStyle(
   _previous: SettingsActionState,
   formData: FormData,
-): Promise<SettingsActionState> {
+): Promise<SettingsActionState | CreatedVisualStyle> {
   const parsed = readForm(textFields(formData), addVisualStyleSchema);
   if (!parsed.ok) {
     return {
@@ -460,6 +579,18 @@ export async function addVisualStyle(
   const owner = await ownerOrganization();
   if (!owner.ok) return { message: owner.message };
 
+  const incoming = referenceFiles(formData);
+  let images = 0;
+  let clips = 0;
+  for (const file of incoming) {
+    const kind = referenceKindForFile(file.type);
+    if (kind === null) return { message: "Choose an image or a clip." };
+    if (kind === "image") images += 1;
+    else clips += 1;
+  }
+  const limited = referenceLimitMessage(0, 0, images, clips);
+  if (limited) return { message: limited };
+
   const supabase = await createClient();
   const created = await supabase.rpc("add_visual_style", {
     name: parsed.data.name,
@@ -471,15 +602,10 @@ export async function addVisualStyle(
     return { message: "That action could not be completed." };
   }
 
-  const referenceError = await saveOwnerReference(
-    owner.organizationId,
-    created.data,
-    parsed.data,
-    formData.get("referenceFile"),
-  );
+  const saved = await saveOwnerReferences(owner.organizationId, created.data, parsed.data, formData);
   revalidatePath("/settings");
-  if (referenceError) return { message: referenceError };
-  return null;
+  if (!saved.ok) return { message: saved.message };
+  return { styleId: created.data };
 }
 
 export async function updateVisualStyle(
@@ -525,18 +651,11 @@ export async function addStyleReference(
 
   const owner = await ownerOrganization();
   if (!owner.ok) return { message: owner.message };
-  if ((parsed.data.referenceKind ?? "").trim() === "") {
-    return { message: "That reference could not be saved." };
-  }
 
-  const referenceError = await saveOwnerReference(
-    owner.organizationId,
-    parsed.data.styleId,
-    parsed.data,
-    formData.get("referenceFile"),
-  );
+  const saved = await saveOwnerReferences(owner.organizationId, parsed.data.styleId, parsed.data, formData);
   revalidatePath("/settings");
-  if (referenceError) return { message: referenceError };
+  if (!saved.ok) return { message: saved.message };
+  if (saved.saved === 0) return { message: "Choose an image, a clip, or enter a link." };
   return null;
 }
 

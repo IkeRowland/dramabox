@@ -1,7 +1,5 @@
+import { referenceKindForFile } from "./reference-limits";
 import { createAdminClient } from "../supabase/admin";
-
-const imageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
-const clipTypes = new Set(["video/mp4", "video/webm", "video/quicktime"]);
 
 export async function storeOwnerReferenceFile(input: {
   organizationId: string;
@@ -9,8 +7,7 @@ export async function storeOwnerReferenceFile(input: {
   kind: "image" | "clip";
   file: File;
 }): Promise<{ ok: true; path: string } | { ok: false; message: string }> {
-  const allowed = input.kind === "image" ? imageTypes : clipTypes;
-  if (!allowed.has(input.file.type)) {
+  if (referenceKindForFile(input.file.type) !== input.kind) {
     return { ok: false, message: "Choose an image or a clip." };
   }
   if (input.file.size <= 0 || input.file.size > 20_000_000) {
@@ -28,5 +25,14 @@ export async function storeOwnerReferenceFile(input: {
     return { ok: true, path };
   } catch {
     return { ok: false, message: "That reference could not be saved." };
+  }
+}
+
+export async function removeOwnerReferenceFile(path: string): Promise<void> {
+  try {
+    const admin = createAdminClient();
+    await admin.storage.from("style-references").remove([path]);
+  } catch {
+    return;
   }
 }

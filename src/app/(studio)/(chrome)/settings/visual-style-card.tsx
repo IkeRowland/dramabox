@@ -141,7 +141,7 @@ export function VisualStyleCard({
               className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium"
               aria-expanded={addingReference}
             >
-              {addingReference ? "Close reference" : "Add a reference"}
+              {addingReference ? "Close references" : "Add references"}
             </button>
             <DeleteVisualStyleForm styleId={styleId} />
           </div>
@@ -154,7 +154,13 @@ export function VisualStyleCard({
               promptFragment={promptFragment}
             />
           ) : null}
-          {addingReference ? <AddStyleReferenceForm styleId={styleId} /> : null}
+          {addingReference ? (
+            <AddStyleReferenceForm
+              styleId={styleId}
+              imageCount={references.filter((reference) => reference.kind === "image").length}
+              clipCount={references.filter((reference) => reference.kind === "clip").length}
+            />
+          ) : null}
         </div>
       ) : null}
     </li>

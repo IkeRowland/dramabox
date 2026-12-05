@@ -501,7 +501,7 @@ async function SettingsContent({
       >
         <ol className="list-decimal pl-5 text-sm text-text-muted">
           <li>Add a name and a short brief.</li>
-          <li>Add a reference only if you have a picture, clip, or link you may use.</li>
+          <li>Add references only if you have pictures, clips, or a link you may use. A style keeps 20 images and 3 clips.</li>
           <li>Press Develop. It writes the look, the description, three pictures, and the prompt.</li>
           <li>Edit those if they are wrong. Delete a look that no project uses.</li>
         </ol>
