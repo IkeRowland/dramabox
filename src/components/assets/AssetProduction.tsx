@@ -596,6 +596,7 @@ function AssetCard({
   const router = useRouter();
   const sending = useRef(false);
   const [pending, setPending] = useState(false);
+  const [writing, setWriting] = useState(false);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
   const role = asset.kind === "scene" ? "Scene" : shown(asset.kind === "character" ? asset.facts.role : asset.facts.type);
@@ -607,13 +608,18 @@ function AssetCard({
         : `Rank ${asset.facts.rank.trim()}`
       : shown(asset.kind === "character" ? asset.facts.styling : asset.facts.lighting);
   const closed = building || pending;
-  const rawLine = building ? buildingPromptStatus : error.trim() !== "" ? error : "";
-  const line = plainAssetError(rawLine);
+  const line =
+    building || writing
+      ? buildingPromptStatus
+      : error.trim() !== ""
+        ? plainAssetError(error)
+        : (asset.promptFailure ?? "");
 
   async function start() {
     if (!scriptLocked || projectId === "" || episodeId === "" || sending.current || building) return;
     sending.current = true;
     setPending(true);
+    setWriting(true);
     setError("");
     try {
       await api<{ jobId: string }>(`/api/projects/${projectId}/still-prompt`, {
@@ -627,6 +633,7 @@ function AssetCard({
     } finally {
       sending.current = false;
       setPending(false);
+      setWriting(false);
     }
   }
 

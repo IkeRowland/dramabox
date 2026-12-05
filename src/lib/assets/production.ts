@@ -12,6 +12,7 @@ export type LinkedAsset = {
   facts: Record<string, string>;
   prompt: string;
   promptStale?: boolean;
+  promptFailure?: string;
   speechNote?: string;
   speechSample?: string;
   placeId?: string | null;

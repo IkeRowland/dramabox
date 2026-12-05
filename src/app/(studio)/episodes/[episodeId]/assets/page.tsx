@@ -290,16 +290,31 @@ function mapOpenBlanks(rows: unknown, assetIds: ReadonlySet<string>): OpenBlank[
   return blanks;
 }
 
-function mapOpenPromptIds(rows: unknown): string[] {
-  if (!Array.isArray(rows)) return [];
-  const ids: string[] = [];
+function mapPromptJobs(rows: unknown): { openIds: string[]; failures: Map<string, string> } {
+  if (!Array.isArray(rows)) return { openIds: [], failures: new Map() };
+  const jobs: { assetId: string; status: string; reason: string; createdAt: string }[] = [];
   for (const row of rows) {
     if (!row || typeof row !== "object") continue;
-    const record = row as { asset_id?: unknown; status?: unknown };
-    if (typeof record.asset_id !== "string") continue;
-    if (record.status === "queued" || record.status === "running") ids.push(record.asset_id);
+    const record = row as { asset_id?: unknown; status?: unknown; failure_reason?: unknown; created_at?: unknown };
+    if (typeof record.asset_id !== "string" || typeof record.status !== "string") continue;
+    jobs.push({
+      assetId: record.asset_id,
+      status: record.status,
+      reason: typeof record.failure_reason === "string" ? record.failure_reason.trim() : "",
+      createdAt: typeof record.created_at === "string" ? record.created_at : "",
+    });
   }
-  return ids;
+  jobs.sort((left, right) => (left.createdAt < right.createdAt ? 1 : left.createdAt > right.createdAt ? -1 : 0));
+  const openIds: string[] = [];
+  const failures = new Map<string, string>();
+  const seen = new Set<string>();
+  for (const job of jobs) {
+    if (seen.has(job.assetId)) continue;
+    seen.add(job.assetId);
+    if (job.status === "queued" || job.status === "running") openIds.push(job.assetId);
+    else if (job.status === "failed" && job.reason !== "") failures.set(job.assetId, job.reason);
+  }
+  return { openIds, failures };
 }
 
 export default function AssetsPage({
@@ -398,12 +413,18 @@ async function AssetsStage({
     }
     const promptJobs = await supabase
       .from("jobs")
-      .select("asset_id, status")
+      .select("asset_id, status, failure_reason, created_at")
       .eq("episode_id", episode.id)
       .eq("organization_id", episode.organizationId)
       .eq("stage", "prompt");
     if (!promptJobs.error) {
-      openPromptIds = mapOpenPromptIds(promptJobs.data);
+      const mappedPrompts = mapPromptJobs(promptJobs.data);
+      openPromptIds = mappedPrompts.openIds;
+      assets = assets.map((asset) => {
+        if (asset.prompt.trim() !== "") return asset;
+        const failure = mappedPrompts.failures.get(asset.id);
+        return failure ? { ...asset, promptFailure: failure } : asset;
+      });
     }
     const placeRows = await supabase
       .from("places")

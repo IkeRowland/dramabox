@@ -13,6 +13,7 @@ import { mapFactRow } from "../facts/save-fact";
 import { rewritePrompt, sortFacts } from "../facts/rewrite-prompt";
 import { grokRequestFailedMessage, type GrokJobPatch } from "../grok/client";
 import {
+  buildAssetPrompt,
   buildBeatPrompt,
   buildStylePrompt,
   parseStyleDevelop,
@@ -23,7 +24,7 @@ import {
 import { sheetFileName, sheetStorageKey, stillFileName } from "../assets/sheet";
 import { createAdminClient } from "../supabase/admin";
 
-export type GrokStage = "rewrite" | "beats" | "extract" | "style" | "sheet" | "still" | "motion" | "video";
+export type GrokStage = "rewrite" | "beats" | "extract" | "prompt" | "style" | "sheet" | "still" | "motion" | "video";
 
 export type GrokStylePart = "text" | "style" | "light" | "camera";
 
@@ -41,7 +42,7 @@ export type GrokJob = {
   projectId?: string | null;
 };
 
-const textStages = new Set<GrokStage>(["rewrite", "beats", "extract", "style"]);
+const textStages = new Set<GrokStage>(["rewrite", "beats", "extract", "prompt", "style"]);
 const videoStages = new Set<GrokStage>(["motion", "video"]);
 const imageStages = new Set<GrokStage>(["sheet", "still"]);
 
@@ -207,6 +208,87 @@ async function stylePrompt(
   return { prompt: buildStylePrompt(brief, references), ownerImageRoles };
 }
 
+async function stillInstruction(
+  admin: Admin,
+  organizationId: string,
+  episodeId: string,
+  assetId: string,
+): Promise<string> {
+  const asset = await admin
+    .from("assets")
+    .select("project_id, kind, name, facts, side")
+    .eq("id", assetId)
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+  const row = asset.data as {
+    project_id?: unknown;
+    kind?: unknown;
+    name?: unknown;
+    facts?: unknown;
+    side?: unknown;
+  } | null;
+  if (asset.error || !row || typeof row.project_id !== "string" || typeof row.name !== "string") return "";
+  if (row.kind !== "character" && row.kind !== "scene" && row.kind !== "prop") return "";
+
+  const project = await admin
+    .from("projects")
+    .select("aspect_ratio, prompt_pack_id")
+    .eq("id", row.project_id)
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+  const projectRow = project.data as { aspect_ratio?: unknown; prompt_pack_id?: unknown } | null;
+  const aspectRatio = projectRow?.aspect_ratio === "9:16" ? "9:16" : "16:9";
+  let packBody: string | null = null;
+  if (!project.error && projectRow && typeof projectRow.prompt_pack_id === "string") {
+    const pack = await admin
+      .from("prompt_packs")
+      .select("body")
+      .eq("id", projectRow.prompt_pack_id)
+      .eq("organization_id", organizationId)
+      .maybeSingle();
+    const body = (pack.data as { body?: unknown } | null)?.body;
+    if (!pack.error && typeof body === "string") packBody = body;
+  }
+
+  const cast = await admin
+    .from("assets")
+    .select("name, kind, deleted_at, trashed_at")
+    .eq("project_id", row.project_id)
+    .eq("organization_id", organizationId)
+    .eq("kind", "character");
+  const otherNames = ((cast.data ?? []) as Array<{ name?: unknown; deleted_at?: unknown; trashed_at?: unknown }>).flatMap(
+    (person) => {
+      if (typeof person.name !== "string" || person.name === row.name) return [];
+      if (person.deleted_at != null || person.trashed_at != null) return [];
+      return [person.name];
+    },
+  );
+
+  const factsRead = await admin
+    .from("facts")
+    .select("id, episode_id, kind, subject, statement, still_true, source_episode_id, from_scene, until_scene")
+    .eq("episode_id", episodeId)
+    .eq("organization_id", organizationId);
+  const seasonFacts = sortFacts(
+    ((factsRead.data ?? []) as unknown[]).flatMap((factRow) => {
+      const fact = mapFactRow(factRow);
+      return fact ? [fact] : [];
+    }),
+  );
+
+  const side = row.side === "interior" || row.side === "exterior" ? row.side : null;
+  return buildAssetPrompt({
+    kind: row.kind,
+    name: row.name,
+    facts: stringFacts(row.facts),
+    aspectRatio,
+    otherNames,
+    seasonFacts,
+    packBody,
+    side,
+  });
+}
+
 export async function loadGrokJob(jobId: string, organizationId: string): Promise<GrokJob | null> {
   const admin = adminOrNull();
   if (!admin) return null;
@@ -245,6 +327,13 @@ export async function loadGrokJob(jobId: string, organizationId: string): Promis
     ownerImageRoles: [],
   };
 
+  if (row.stage === "prompt") {
+    const assetId = typeof row.asset_id === "string" ? row.asset_id : null;
+    job.assetId = assetId;
+    if (!assetId || !episodeId) return job;
+    job.prompt = await stillInstruction(admin, organizationId, episodeId, assetId);
+    return job;
+  }
   if (row.stage === "motion" || row.stage === "video") return job;
   if (row.stage === "sheet" || row.stage === "still") {
     const assetId = typeof row.asset_id === "string" ? row.asset_id : null;
@@ -513,6 +602,29 @@ export async function recordGrokJob(job: GrokJob, patch: GrokJobPatch): Promise<
         ...patch,
         status: "failed",
         failure_reason: applied.message,
+      };
+    }
+  }
+  if (patch.status === "succeeded" && patch.output_text && job.stage === "prompt" && next.status === "succeeded") {
+    const passage = patch.output_text.trim();
+    const applied =
+      passage === ""
+        ? { error: { message: grokRequestFailedMessage } }
+        : await admin.rpc("apply_still_prompt_result", {
+            job_id: job.id,
+            status: "succeeded",
+            amount_usd: null,
+            provider_billed: false,
+            failure_code: null,
+            failure_reason: null,
+            void_debit: false,
+            passage,
+          });
+    if (applied.error) {
+      next = {
+        ...patch,
+        status: "failed",
+        failure_reason: grokRequestFailedMessage,
       };
     }
   }
