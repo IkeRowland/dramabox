@@ -11,6 +11,7 @@ import {
   assetToolbar,
   buildPromptLabel,
   buildingPromptStatus,
+  makingPictureStatus,
   cardActionDisabledSuffix,
   emptyField,
   generateAssetLabel,
@@ -200,6 +201,7 @@ test("a locked card shows the stored prompt and can build one still prompt", () 
   );
   expect(building).toContain(buildingPromptStatus);
   expect(buildingPromptStatus).toBe("Building the still prompt.");
+  expect(makingPictureStatus).toBe("Making the picture.");
   expect(buttonWith(building, buildPromptLabel)).toContain('aria-disabled="true"');
 
   const withBlank = renderToStaticMarkup(

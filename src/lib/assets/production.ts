@@ -13,6 +13,9 @@ export type LinkedAsset = {
   prompt: string;
   promptStale?: boolean;
   promptFailure?: string;
+  pictureFailure?: string;
+  pictureBusy?: boolean;
+  previewUrl?: string;
   speechNote?: string;
   speechSample?: string;
   placeId?: string | null;
@@ -60,6 +63,7 @@ export const outsideChoice = "Outside";
 
 export const buildPromptLabel = "Build prompt";
 export const buildingPromptStatus = "Building the still prompt.";
+export const makingPictureStatus = "Making the picture.";
 export const pictureVoiceLabel = "Picture and voice";
 
 export function cardNextStep(input: {

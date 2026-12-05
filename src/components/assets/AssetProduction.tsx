@@ -40,6 +40,7 @@ import {
   assetToolbar,
   buildPromptLabel,
   buildingPromptStatus,
+  makingPictureStatus,
   cardNextStep,
   pictureVoiceLabel,
   cardActionDisabledSuffix,
@@ -611,9 +612,13 @@ function AssetCard({
   const line =
     building || writing
       ? buildingPromptStatus
-      : error.trim() !== ""
-        ? plainAssetError(error)
-        : (asset.promptFailure ?? "");
+      : asset.pictureBusy
+        ? makingPictureStatus
+        : error.trim() !== ""
+          ? plainAssetError(error)
+          : asset.pictureFailure && asset.pictureFailure.trim() !== ""
+            ? asset.pictureFailure
+            : (asset.promptFailure ?? "");
 
   async function start() {
     if (!scriptLocked || projectId === "" || episodeId === "" || sending.current || building) return;
@@ -675,11 +680,15 @@ function AssetCard({
 
   return (
     <article className="min-w-0 rounded-card border border-border bg-raised p-3">
-      <div className="relative flex aspect-video items-center justify-center rounded-control bg-raised-2 text-text-faint">
-        <div className="absolute top-2 left-2">
+      <div className="relative flex aspect-video items-center justify-center overflow-hidden rounded-control bg-raised-2 text-text-faint">
+        <div className="absolute top-2 left-2 z-10">
           <StatusChip status={assetIsReady(asset) ? "ready" : "pending"} />
         </div>
-        <GroupIcon icon={icon} />
+        {asset.previewUrl ? (
+          <img src={asset.previewUrl} alt={asset.name} className="h-full w-full object-contain" />
+        ) : (
+          <GroupIcon icon={icon} />
+        )}
       </div>
       <p className="mt-3 truncate text-sm font-bold text-text">{asset.name}</p>
       <p className="truncate text-xs text-text-muted">{role}</p>
@@ -1599,13 +1608,14 @@ function CharacterSheetControls({
   async function confirmGenerate() {
     if (!canGenerate || sending.current || projectId === "") return;
     sending.current = true;
-    setMessage("");
+    setConfirming(false);
+    setMessage(makingPictureStatus);
     try {
       await api<{ jobId: string }>(`/api/assets/${asset.id}/generate`, {
         method: "POST",
         body: JSON.stringify({ confirm: true }),
       });
-      setConfirming(false);
+      setMessage("");
       router.refresh();
     } catch (caught) {
       const text = thrownMessage(caught);
@@ -1739,7 +1749,8 @@ function StillControls({
   async function confirmGenerate() {
     if (!canGenerate || sending.current || projectId === "") return;
     sending.current = true;
-    setMessage("");
+    setConfirming(false);
+    setMessage(makingPictureStatus);
     const body =
       asset.kind === "scene"
         ? { confirm: true, sceneNumber: asset.sceneNumber }
@@ -1749,7 +1760,7 @@ function StillControls({
         method: "POST",
         body: JSON.stringify(body),
       });
-      setConfirming(false);
+      setMessage("");
       router.refresh();
     } catch (caught) {
       const text = thrownMessage(caught);

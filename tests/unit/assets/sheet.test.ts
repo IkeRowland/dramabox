@@ -141,6 +141,49 @@ test("generate posts the stored prompt to Grok Imagine Image and writes no ledge
   expect(generateSheetConfirm).toBe("Generate with Grok Imagine Image 2.0. xAI bills your Grok account.");
 });
 
+test("a moderated character sheet is sent again in plain clothes", async () => {
+  const prompts: string[] = [];
+  const records: GrokJobPatch[] = [];
+  await spawnSubmit("job-sheet", "org-1", {
+    assertAllowed: async () => ({ ok: true }),
+    openKey: async () => ({ ok: true, secret: "test-grok-key" }),
+    fetchImpl: (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { prompt?: string };
+      prompts.push(body.prompt ?? "");
+      if (prompts.length === 1) {
+        return Response.json(
+          { code: "imagine:content-moderated", error: "Generated image rejected by content moderation." },
+          { status: 400 },
+        );
+      }
+      return Response.json({ data: [{ b64_json: "aGVsbG8=" }] });
+    }) as typeof fetch,
+    loadJob: async () => ({
+      id: "job-sheet",
+      organizationId: "org-1",
+      stage: "sheet",
+      episodeId: null,
+      extractKind: null,
+      visualStyleId: null,
+      stylePart: null,
+      prompt: stored,
+      ownerImageRoles: [],
+      assetId: "asset-1",
+      projectId: "project-1",
+    }),
+    record: async (_job, patch) => {
+      records.push(patch);
+    },
+    recordSheet: async () => true,
+  });
+
+  expect(prompts).toHaveLength(2);
+  expect(prompts[0]).toBe(stored);
+  expect(prompts[1]).toContain("plain long-sleeve shirt");
+  expect(records.at(-1)?.status).toBe("succeeded");
+  expect(records.at(-1)?.output_text).toBe("aGVsbG8=");
+});
+
 test("a portrait stays pending and says a sheet is required", () => {
   const html = renderToStaticMarkup(
     createElement(AssetProduction, {

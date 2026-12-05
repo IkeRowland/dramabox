@@ -14,12 +14,14 @@ import {
 import {
   grokImage,
   grokImageModel,
+  grokImageModeratedMessage,
   grokText,
   grokTextModel,
   grokVideo,
   grokVideoModel,
   grokRequestFailedMessage,
   patchFromGrok,
+  referenceSheetPrompt,
   type GrokJobPatch,
 } from "../grok/client";
 import { openOrganizationGrokKey } from "../organizations/grok-key";
@@ -95,10 +97,16 @@ async function runGrokJob(job: GrokJob, organizationId: string, deps: SpawnDepen
   }
 
   if (job.stage === "sheet" || job.stage === "still") {
-    const patch = await postOne(
+    let patch = await postOne(
       async () => patchFromGrok(await grokImage(opened.secret, job.prompt, fetchImpl)),
       (next) => record(job, next),
     );
+    if (job.stage === "sheet" && patch.failure_reason === grokImageModeratedMessage) {
+      patch = await postOne(
+        async () => patchFromGrok(await grokImage(opened.secret, referenceSheetPrompt(job.prompt), fetchImpl)),
+        (next) => record(job, next),
+      );
+    }
     if (patch.status === "succeeded" && patch.output_text) {
       const stored =
         job.stage === "still"

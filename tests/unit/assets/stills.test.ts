@@ -100,7 +100,8 @@ test("a scene and a prop still send the stored prompt with no crop", async () =>
     expect(body.model).toBe(grokImageModel);
     expect(body.model).toBe("grok-imagine-image-2.0");
     expect(body.prompt).toBe(prompt);
-    expect(Object.keys(body).sort()).toEqual(["model", "prompt"]);
+    expect(Object.keys(body).sort()).toEqual(["model", "prompt", "response_format"]);
+    expect(body).toMatchObject({ response_format: "b64_json" });
     expect(body).not.toHaveProperty("crop");
   }
 

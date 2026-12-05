@@ -8,6 +8,8 @@ import { favoritesForOrganization } from "../../../../../lib/assets/favorites";
 import { shownOnEpisode } from "../../../../../lib/assets/library-edit";
 import type { LinkedAsset, OpenBlank, PlaceSummary, SceneSide, SiteSummary } from "../../../../../lib/assets/production";
 import { preferredSceneNumber, sceneNumbersForAsset } from "../../../../../lib/assets/scene-state";
+import { previewStoragePath } from "../../../../../lib/assets/sheet";
+import { createAdminClient } from "../../../../../lib/supabase/admin";
 import type { Fact } from "../../../../../lib/domain/fact";
 import type { ExtractKind } from "../../../../../lib/domain/job";
 import { isStageBlocked } from "../../../../../lib/studio/frame";
@@ -290,6 +292,22 @@ function mapOpenBlanks(rows: unknown, assetIds: ReadonlySet<string>): OpenBlank[
   return blanks;
 }
 
+async function signedPreviews(paths: readonly string[]): Promise<Map<string, string>> {
+  const unique = [...new Set(paths.filter((path) => path !== ""))];
+  const urls = new Map<string, string>();
+  if (unique.length === 0) return urls;
+  try {
+    const admin = createAdminClient();
+    const signed = await admin.storage.from("productions").createSignedUrls(unique, 60 * 60);
+    for (const item of signed.data ?? []) {
+      if (item.path && item.signedUrl) urls.set(item.path, item.signedUrl);
+    }
+  } catch {
+    return urls;
+  }
+  return urls;
+}
+
 function mapPromptJobs(rows: unknown): { openIds: string[]; failures: Map<string, string> } {
   if (!Array.isArray(rows)) return { openIds: [], failures: new Map() };
   const jobs: { assetId: string; status: string; reason: string; createdAt: string }[] = [];
@@ -425,6 +443,43 @@ async function AssetsStage({
         const failure = mappedPrompts.failures.get(asset.id);
         return failure ? { ...asset, promptFailure: failure } : asset;
       });
+    }
+    if (assets.length > 0) {
+      const pictureJobs = await supabase
+        .from("jobs")
+        .select("asset_id, status, failure_reason, created_at")
+        .eq("organization_id", episode.organizationId)
+        .in(
+          "asset_id",
+          assets.map((asset) => asset.id),
+        )
+        .in("stage", ["sheet", "still"]);
+      if (!pictureJobs.error) {
+        const mappedPictures = mapPromptJobs(pictureJobs.data);
+        assets = assets.map((asset) => {
+          const busy = mappedPictures.openIds.includes(asset.id);
+          const failure = mappedPictures.failures.get(asset.id);
+          const hasPicture = previewStoragePath(asset.kind, asset.files ?? []) !== null;
+          return {
+            ...asset,
+            pictureBusy: busy,
+            pictureFailure: !busy && !hasPicture && failure ? failure : undefined,
+          };
+        });
+      }
+      const previews = await signedPreviews(
+        assets.flatMap((asset) => {
+          const path = previewStoragePath(asset.kind, asset.files ?? []);
+          return path ? [path] : [];
+        }),
+      );
+      if (previews.size > 0) {
+        assets = assets.map((asset) => {
+          const path = previewStoragePath(asset.kind, asset.files ?? []);
+          const previewUrl = path ? previews.get(path) : undefined;
+          return previewUrl ? { ...asset, previewUrl } : asset;
+        });
+      }
     }
     const placeRows = await supabase
       .from("places")

@@ -647,6 +647,28 @@ export async function saveStyleText(job: GrokJob, parsed: StyleDevelopText): Pro
     .eq("organization_id", job.organizationId);
 }
 
+function pictureContentType(bytes: Uint8Array, header: string | null): string {
+  if (header && header.startsWith("image/")) return header.split(";")[0] ?? "image/png";
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return "image/png";
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return "image/webp";
+  }
+  return "image/png";
+}
+
 async function storePictureBytes(
   admin: Admin,
   path: string,
@@ -654,12 +676,12 @@ async function storePictureBytes(
   bucket = "style-references",
 ): Promise<boolean> {
   let bytes: Uint8Array;
-  let contentType = "image/png";
+  let header: string | null = null;
   if (output.startsWith("https://") || output.startsWith("http://")) {
     try {
-      const response = await fetch(output, { redirect: "manual", cache: "no-store" });
+      const response = await fetch(output, { redirect: "follow", cache: "no-store" });
       if (!response.ok) return false;
-      contentType = response.headers.get("content-type") ?? contentType;
+      header = response.headers.get("content-type");
       bytes = new Uint8Array(await response.arrayBuffer());
     } catch {
       return false;
@@ -673,7 +695,7 @@ async function storePictureBytes(
   }
   if (bytes.byteLength === 0) return false;
   const uploaded = await admin.storage.from(bucket).upload(path, bytes, {
-    contentType,
+    contentType: pictureContentType(bytes, header),
     upsert: true,
   });
   return !uploaded.error;

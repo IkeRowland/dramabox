@@ -7,6 +7,12 @@ export const grokSpeechModel = "grok-tts";
 
 export const rejectedGrokKeyJobMessage = "xAI rejected the Grok key.";
 export const grokRequestFailedMessage = "The Grok request failed.";
+export const grokImageModeratedMessage =
+  "xAI rejected this picture. Change the clothes in the picture prompt and try again.";
+
+export function referenceSheetPrompt(prompt: string): string {
+  return `${prompt.trim()}\nFor this reference sheet, wear a plain long-sleeve shirt and full-length trousers. No underwear, no sleepwear, no bare midriff, and no suggestive pose.`;
+}
 
 export type GrokJobPatch = {
   model_id: string;
@@ -71,6 +77,15 @@ function readMedia(payload: unknown): string | null {
   return null;
 }
 
+async function rejectedPicture(response: Response): Promise<boolean> {
+  try {
+    const payload: unknown = await response.json();
+    return isRecord(payload) && payload.code === "imagine:content-moderated";
+  } catch {
+    return false;
+  }
+}
+
 async function postJson(
   secret: string,
   path: string,
@@ -78,6 +93,7 @@ async function postJson(
   body: Record<string, unknown>,
   readOutput: (payload: unknown) => string | null,
   fetchImpl: typeof fetch,
+  timeoutMs = 60_000,
 ): Promise<GrokCall> {
   let response: Response;
   try {
@@ -90,7 +106,7 @@ async function postJson(
       body: JSON.stringify(body),
       redirect: "manual",
       cache: "no-store",
-      signal: AbortSignal.timeout(60_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
     return { ok: false, modelId: model, usage: null, output: null, message: grokRequestFailedMessage };
@@ -102,8 +118,14 @@ async function postJson(
   }
 
   if (!response.ok) {
-    await response.body?.cancel().catch(() => undefined);
-    return { ok: false, modelId: model, usage: null, output: null, message: grokRequestFailedMessage };
+    const moderated = await rejectedPicture(response);
+    return {
+      ok: false,
+      modelId: model,
+      usage: null,
+      output: null,
+      message: moderated ? grokImageModeratedMessage : grokRequestFailedMessage,
+    };
   }
 
   let payload: unknown;
@@ -165,9 +187,10 @@ export function grokImage(secret: string, prompt: string, fetchImpl: typeof fetc
     secret,
     "/images/generations",
     grokImageModel,
-    { model: grokImageModel, prompt },
+    { model: grokImageModel, prompt, response_format: "b64_json" },
     readMedia,
     fetchImpl,
+    90_000,
   );
 }
 

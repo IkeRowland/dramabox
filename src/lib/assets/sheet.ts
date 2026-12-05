@@ -11,6 +11,16 @@ export const sheetFileName = "sheet";
 export const portraitFileName = "portrait";
 export const stillFileName = "still";
 
+export function previewStoragePath(
+  kind: "character" | "scene" | "prop",
+  files: readonly { role: string; storagePath: string }[],
+): string | null {
+  const role = kind === "character" ? "front" : "still";
+  const matches = files.filter((file) => file.role === role && !isPortraitPath(file.storagePath));
+  const last = matches[matches.length - 1];
+  return last?.storagePath ?? null;
+}
+
 export function isPortraitPath(storagePath: string): boolean {
   return storagePath.endsWith(`/${portraitFileName}`);
 }
