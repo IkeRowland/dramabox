@@ -215,11 +215,12 @@ test("a locked card shows the stored prompt and can build one still prompt", () 
   const blankAt = withBlank.indexOf('data-open-blank="hair"');
   expect(appearanceAt).toBeGreaterThan(-1);
   expect(blankAt).toBeGreaterThan(appearanceAt);
-  expect(withBlank).toContain(">hair<");
-  expect(withBlank).toContain('data-character-speech');
-  expect(withBlank).toContain("Speech note");
-  expect(withBlank).toContain(">Sample<");
-  expect(withBlank.indexOf('data-open-blank="hair"')).toBeGreaterThan(withBlank.indexOf("data-character-speech"));
+  expect(withBlank).toContain("What is their hair like?");
+  expect(withBlank).toContain("data-character-speech");
+  expect(withBlank).toContain("How they talk");
+  expect(withBlank).toContain("A line they would say");
+  expect(withBlank).toContain("Picture and voice");
+  expect(withBlank.indexOf("data-character-speech")).toBeGreaterThan(withBlank.indexOf('data-open-blank="hair"'));
 });
 
 test("a scene card does not show a speech note", () => {
@@ -240,7 +241,7 @@ test("a scene card does not show a speech note", () => {
     }),
   );
   expect(html).not.toContain("data-character-speech");
-  expect(html).not.toContain("Speech note");
+  expect(html).not.toContain("How they talk");
 });
 
 test("asset routes paint the groups and do not start extraction", () => {

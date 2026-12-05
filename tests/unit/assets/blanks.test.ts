@@ -1,8 +1,11 @@
 import { expect, test } from "vitest";
 import {
   appearanceWithDecision,
+  blankPlaceholder,
+  blankQuestion,
   missingCharacterFields,
   openFactsMessage,
+  plainAssetError,
   siteMaterialsMissing,
 } from "../../../src/lib/assets/blanks";
 
@@ -19,4 +22,10 @@ test("a stated appearance has no blanks, and a silent hair field stays open", ()
     "A young woman of lean build.\nshort black hair",
   );
   expect(openFactsMessage(["hair"])).toBe("Decide the open facts first. hair");
+  expect(blankQuestion("build")).toBe("What is their body like?");
+  expect(blankQuestion("hair")).toBe("What is their hair like?");
+  expect(blankPlaceholder("build")).toBe("Tall and lean");
+  expect(plainAssetError("Decide the open facts first. build")).toBe(
+    "Answer the question on this card, then click Build prompt.",
+  );
 });

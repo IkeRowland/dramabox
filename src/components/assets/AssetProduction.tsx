@@ -24,7 +24,7 @@ import {
   runBatch,
   type BatchKind,
 } from "../../lib/assets/batch";
-import { openFactsMessage } from "../../lib/assets/blanks";
+import { blankPlaceholder, blankQuestion, plainAssetError } from "../../lib/assets/blanks";
 import { shownStoredPrompt } from "../../lib/assets/prompt-stale";
 import { laterChangeLine, sheetWardrobe, firstWardrobeScene } from "../../lib/assets/scene-state";
 import type { Fact } from "../../lib/domain/fact";
@@ -40,6 +40,8 @@ import {
   assetToolbar,
   buildPromptLabel,
   buildingPromptStatus,
+  cardNextStep,
+  pictureVoiceLabel,
   cardActionDisabledSuffix,
   emptyField,
   extractingStatus,
@@ -212,6 +214,13 @@ export function AssetProduction({
           </div>
         )}
       </div>
+      {scriptLocked && total > 0 ? (
+        <p className="text-sm text-text-muted">
+          {openBlanks.length > 0
+            ? "Answer the question on each card, then click Build prompt. Picture and voice can stay closed."
+            : "Click Build prompt on a card. It writes the picture. Then click Generate."}
+        </p>
+      ) : null}
       {scriptLocked && cast.length > 0 ? (
         <ProjectCast projectId={projectId} episodeId={episodeId} cast={cast} />
       ) : null}
@@ -598,7 +607,8 @@ function AssetCard({
         : `Rank ${asset.facts.rank.trim()}`
       : shown(asset.kind === "character" ? asset.facts.styling : asset.facts.lighting);
   const closed = building || pending;
-  const line = building ? buildingPromptStatus : error.trim() !== "" ? error : "";
+  const rawLine = building ? buildingPromptStatus : error.trim() !== "" ? error : "";
+  const line = plainAssetError(rawLine);
 
   async function start() {
     if (!scriptLocked || projectId === "" || episodeId === "" || sending.current || building) return;
@@ -783,34 +793,22 @@ function AssetCard({
           onClose={() => setEditing(false)}
         />
       ) : null}
+      {scriptLocked ? (
+        <p className="mt-3 text-sm text-text">
+          {cardNextStep({
+            prompt: asset.prompt,
+            promptStale: asset.promptStale,
+            blankCount: openBlanks.length,
+            ready: assetIsReady(asset),
+          })}
+        </p>
+      ) : null}
       <p className="mt-3 text-xs text-text-faint">{first}</p>
       <p className="text-xs text-text-faint">{second}</p>
-      <p className="truncate text-xs text-text-faint">
-        {shownStoredPrompt(asset.prompt, asset.promptStale === true)}
-      </p>
-      {scriptLocked ? (
-        <PromptEditor
-          key={`${asset.id}|${asset.promptStale === true ? "stale" : "current"}|${asset.prompt}`}
-          assetId={asset.id}
-          assetName={asset.name}
-          projectId={projectId}
-          episodeId={episodeId}
-          initial={asset.promptStale === true ? "" : asset.prompt}
-        />
-      ) : null}
-      {asset.kind === "character" ? (
-        <CharacterSpeech
-          key={`${asset.id}|${asset.speechNote ?? ""}|${asset.speechSample ?? ""}`}
-          assetId={asset.id}
-          projectId={projectId}
-          episodeId={episodeId}
-          speechNote={asset.speechNote ?? ""}
-          speechSample={asset.speechSample ?? ""}
-        />
-      ) : null}
       {asset.kind === "character" ? <LaterWardrobe name={asset.name} facts={seasonFacts} /> : null}
       {openBlanks.length > 0 ? (
         <div className="mt-3 flex flex-col gap-3">
+          <p className="text-sm text-text">The story left this out. One short answer is enough.</p>
           {openBlanks.map((blank) => (
             <OpenBlankForm
               key={blank.id}
@@ -821,6 +819,43 @@ function AssetCard({
           ))}
         </div>
       ) : null}
+      {scriptLocked ? (
+        <details className="mt-3">
+          <summary className="cursor-pointer text-sm text-text-muted">
+            {asset.kind === "character" ? pictureVoiceLabel : "Picture prompt"}
+          </summary>
+          <p className="mt-2 text-xs text-text-muted">
+            {asset.kind === "character"
+              ? "Build prompt writes the picture. Voice notes are optional and only change how they talk."
+              : "Build prompt writes the picture. Change the text only if you want different wording."}
+          </p>
+          <p className="truncate text-xs text-text-faint">
+            {shownStoredPrompt(asset.prompt, asset.promptStale === true)}
+          </p>
+          <PromptEditor
+            key={`${asset.id}|${asset.promptStale === true ? "stale" : "current"}|${asset.prompt}`}
+            assetId={asset.id}
+            assetName={asset.name}
+            projectId={projectId}
+            episodeId={episodeId}
+            initial={asset.promptStale === true ? "" : asset.prompt}
+          />
+          {asset.kind === "character" ? (
+            <CharacterSpeech
+              key={`${asset.id}|${asset.speechNote ?? ""}|${asset.speechSample ?? ""}`}
+              assetId={asset.id}
+              projectId={projectId}
+              episodeId={episodeId}
+              speechNote={asset.speechNote ?? ""}
+              speechSample={asset.speechSample ?? ""}
+            />
+          ) : null}
+        </details>
+      ) : (
+        <p className="truncate text-xs text-text-faint">
+          {shownStoredPrompt(asset.prompt, asset.promptStale === true)}
+        </p>
+      )}
       <SceneCity asset={asset} places={places} projectId={projectId} episodeId={episodeId} />
       <SceneSite asset={asset} sites={sites} projectId={projectId} episodeId={episodeId} />
     </article>
@@ -882,7 +917,10 @@ function PromptEditor({
   return (
     <form onSubmit={save} className="mt-3 flex flex-col gap-2">
       <label htmlFor={`prompt-${assetId}`} className="flex w-full flex-col gap-2 text-sm font-medium text-text">
-        Prompt
+        Picture prompt
+        <span className="text-xs font-normal text-text-muted">
+          Filled in by Build prompt. Change it only if you want different wording.
+        </span>
         <textarea
           id={`prompt-${assetId}`}
           value={prompt}
@@ -1118,13 +1156,15 @@ function CharacterSpeech({
     <form data-character-speech onSubmit={(event) => void save(event)} className="mt-3 flex flex-col gap-2">
       <TextField
         id={`speech-note-${assetId}`}
-        label="Speech note"
+        label="How they talk"
+        placeholder="Short sentences, never shouts"
         value={note}
         onChange={(event) => setNote(event.target.value)}
       />
       <TextField
         id={`speech-sample-${assetId}`}
-        label="Sample"
+        label="A line they would say"
+        placeholder="Leave it. I am done."
         value={sample}
         onChange={(event) => setSample(event.target.value)}
       />
@@ -1186,7 +1226,8 @@ function OpenBlankForm({
     <form data-open-blank={blank.field} onSubmit={(event) => void save(event)} className="flex flex-col gap-2">
       <TextField
         id={`blank-${blank.id}`}
-        label={blank.field}
+        label={blankQuestion(blank.field)}
+        placeholder={blankPlaceholder(blank.field)}
         value={decision}
         onChange={(event) => setDecision(event.target.value)}
       />
@@ -1511,20 +1552,6 @@ function SiteForm({
   );
 }
 
-function OpenFactsBlock({ blanks }: { blanks: readonly OpenBlank[] }) {
-  if (blanks.length === 0) return null;
-  return (
-    <p className="basis-full text-sm text-text">
-      {openFactsMessage(blanks.map((blank) => blank.field))}{" "}
-      {blanks.map((blank) => (
-        <a key={blank.id} href={`#blank-${blank.id}`} className="underline">
-          {blank.field}
-        </a>
-      ))}
-    </p>
-  );
-}
-
 function LaterWardrobe({ name, facts }: { name: string; facts: readonly Fact[] }) {
   const later = sheetWardrobe(facts, name, firstWardrobeScene(facts, name)).laterChanges;
   if (later.length === 0) return null;
@@ -1633,10 +1660,9 @@ function CharacterSheetControls({
           Approve
         </SecondaryButton>
       ) : null}
-      <OpenFactsBlock blanks={openBlanks} />
       {message !== "" ? (
         <p role="status" className="basis-full text-sm text-text">
-          {message}
+          {plainAssetError(message)}
         </p>
       ) : null}
       {uploading ? (
@@ -1777,10 +1803,9 @@ function StillControls({
           Approve
         </SecondaryButton>
       ) : null}
-      <OpenFactsBlock blanks={openBlanks} />
       {message !== "" ? (
         <p role="status" className="basis-full text-sm text-text">
-          {message}
+          {plainAssetError(message)}
         </p>
       ) : null}
       {uploading ? (

@@ -34,3 +34,32 @@ export function openFactsMessage(fields: readonly string[]): string {
   if (names.length === 0) return openFactsRefusal;
   return `${openFactsRefusal} ${names.join(", ")}`;
 }
+
+const blankQuestions: Record<string, string> = {
+  "age impression": "About how old do they look?",
+  hair: "What is their hair like?",
+  build: "What is their body like?",
+  materials: "What is this place made of?",
+};
+
+const blankPlaceholders: Record<string, string> = {
+  "age impression": "Early twenties",
+  hair: "Short black hair",
+  build: "Tall and lean",
+  materials: "Brick and glass",
+};
+
+export function blankQuestion(field: string): string {
+  return blankQuestions[field.trim()] ?? field.trim();
+}
+
+export function blankPlaceholder(field: string): string {
+  return blankPlaceholders[field.trim()] ?? "";
+}
+
+export function plainAssetError(message: string): string {
+  if (message.startsWith(openFactsRefusal)) {
+    return "Answer the question on this card, then click Build prompt.";
+  }
+  return message;
+}

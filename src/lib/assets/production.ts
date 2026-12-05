@@ -59,6 +59,21 @@ export const outsideChoice = "Outside";
 
 export const buildPromptLabel = "Build prompt";
 export const buildingPromptStatus = "Building the still prompt.";
+export const pictureVoiceLabel = "Picture and voice";
+
+export function cardNextStep(input: {
+  prompt: string;
+  promptStale?: boolean;
+  blankCount: number;
+  ready: boolean;
+}): string {
+  if (input.blankCount > 0) return "Next: answer the question on this card, then click Build prompt.";
+  if (input.prompt.trim() === "" || input.promptStale === true) {
+    return "Next: click Build prompt. It writes the picture. You do not have to type it.";
+  }
+  if (!input.ready) return "Next: click Generate to make the picture.";
+  return "This picture is ready.";
+}
 
 export function readyCharacterCount(
   assets: readonly { kind: string; sheetApprovedAt?: string | null }[],
