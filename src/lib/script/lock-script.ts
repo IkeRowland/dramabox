@@ -45,6 +45,12 @@ export const unlockWarning = "Unlocking clears image and shot approvals. The fil
 
 export const lockUnavailableName = "Lock is unavailable until the script is saved.";
 
+export const missingSceneHeadingMessage = "Write a scene heading before locking.";
+
+export function scriptHasSceneHeading(script: string): boolean {
+  return /^## S/m.test(script);
+}
+
 export type LockRpcError = {
   status: 401 | 403 | 404 | 409;
   code: "unauthenticated" | "forbidden" | "validation" | "script_unlocked";

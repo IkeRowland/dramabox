@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { copyFavorite } from "../../app/(studio)/(chrome)/projects/favorite-actions";
 import { api } from "../../lib/api";
@@ -12,6 +12,7 @@ import {
   launcherCopy,
   type StylePreset,
 } from "../../lib/projects/launcher";
+import { maxProjectSourceCharacters, noTextMessage, tooLongMessage } from "../../lib/projects/source-text";
 import { PrimaryButton } from "../ui/PrimaryButton";
 import { SecondaryButton } from "../ui/SecondaryButton";
 import { PlusIcon } from "./icons";
@@ -54,22 +55,37 @@ export function NewProjectDialog({
   const favoriteHelpId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const pendingRef = useRef(false);
+  const confirmingRef = useRef(false);
   const [name, setName] = useState("");
   const [styleId, setStyleId] = useState(styles[0]?.id ?? "");
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>("16:9");
+  const [source, setSource] = useState("");
+  const [savedPaste, setSavedPaste] = useState("");
+  const [fileName, setFileName] = useState<string | null>(null);
   const [favoriteId, setFavoriteId] = useState("");
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [extracting, setExtracting] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
-    if (open) setCreatedId(null);
+    if (open) {
+      setCreatedId(null);
+      setConfirming(false);
+    }
   }
 
   const selected = styles.find((style) => style.id === styleId) ?? styles[0] ?? null;
-  const canSubmit = canCreateProject(name, selected) && !pending;
+  const canSubmit = canCreateProject(name, selected, source) && !pending && !extracting;
+  const tooLong = source.length > maxProjectSourceCharacters;
+
+  useEffect(() => {
+    if (!open) confirmingRef.current = false;
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -86,7 +102,7 @@ export function NewProjectDialog({
       }
       if (event.key !== "Tab" || !panelRef.current) return;
       const focusable = panelRef.current.querySelectorAll<HTMLElement>(
-        'button:not(:disabled), input:not(:disabled), select:not(:disabled), a[href]',
+        'button:not(:disabled), input:not(:disabled):not([tabindex="-1"]), textarea:not(:disabled), select:not(:disabled), a[href]',
       );
       if (focusable.length === 0) return;
       const first = focusable[0];
@@ -110,9 +126,56 @@ export function NewProjectDialog({
 
   if (!open) return null;
 
+  function onSourceChange(value: string) {
+    setSource(value);
+    if (fileName === null) setSavedPaste(value);
+    confirmingRef.current = false;
+    setConfirming(false);
+  }
+
+  function clearFile() {
+    setSource(savedPaste);
+    setFileName(null);
+    confirmingRef.current = false;
+    setConfirming(false);
+  }
+
+  async function onFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setExtracting(true);
+    setMessage(null);
+    try {
+      const body = new FormData();
+      body.set("file", file);
+      const response = await fetch("/api/projects/source", { method: "POST", body });
+      const json = (await response.json()) as { text?: unknown; error?: { message?: unknown } };
+      if (!response.ok || typeof json.text !== "string") {
+        const reason = json.error?.message;
+        setMessage(typeof reason === "string" && reason.trim() !== "" ? reason : noTextMessage);
+        return;
+      }
+      if (fileName === null) setSavedPaste(source);
+      setSource(json.text);
+      setFileName(file.name);
+      confirmingRef.current = false;
+      setConfirming(false);
+    } catch {
+      setMessage(noTextMessage);
+    } finally {
+      setExtracting(false);
+    }
+  }
+
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pendingRef.current || !selected || !canCreateProject(name, selected)) return;
+    if (pendingRef.current || !selected || !canCreateProject(name, selected, source)) return;
+    if (!confirmingRef.current) {
+      confirmingRef.current = true;
+      setConfirming(true);
+      return;
+    }
     pendingRef.current = true;
     setMessage(null);
     setPending(true);
@@ -124,6 +187,7 @@ export function NewProjectDialog({
             name,
             style: selected,
             aspectRatio,
+            sourceText: source,
           }),
         ),
       });
@@ -264,6 +328,46 @@ export function NewProjectDialog({
             </span>
           </label>
 
+          <label htmlFor="project-source" className="flex flex-col gap-2 text-sm font-medium text-text">
+            {launcherCopy.sourceLabel}
+            <textarea
+              id="project-source"
+              name="source"
+              value={source}
+              onChange={(event) => onSourceChange(event.target.value)}
+              rows={8}
+              disabled={pending}
+              className="w-full rounded-control border border-border bg-raised px-3 py-2 text-sm font-normal text-text outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            />
+          </label>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <SecondaryButton
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              disabled={pending || extracting}
+            >
+              {extracting ? "Reading…" : launcherCopy.uploadNovel}
+            </SecondaryButton>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".txt,.md,.docx,.pdf"
+              aria-label={launcherCopy.uploadNovel}
+              className="sr-only"
+              tabIndex={-1}
+              onChange={(event) => void onFile(event)}
+            />
+            {fileName ? (
+              <span className="flex items-center gap-2 text-xs font-normal text-text-muted">
+                <span>{fileName}</span>
+                <button type="button" className="text-text underline" onClick={clearFile} disabled={pending}>
+                  {launcherCopy.clearFile}
+                </button>
+              </span>
+            ) : null}
+          </div>
+
           <label htmlFor="project-favorite" className="flex flex-col gap-2 text-sm font-medium text-text">
             Favorite
             <select
@@ -287,11 +391,17 @@ export function NewProjectDialog({
             </span>
           </label>
 
+          {tooLong ? (
+            <p role="alert" className="text-sm text-danger">
+              {tooLongMessage}
+            </p>
+          ) : null}
           {message ? (
             <p role="alert" className="text-sm text-danger">
               {message}
             </p>
           ) : null}
+          {confirming ? <p className="text-sm text-text">{launcherCopy.sourceConfirm}</p> : null}
 
           <div className="flex justify-end gap-3 pt-1">
             <SecondaryButton type="button" onClick={onClose} disabled={pending}>

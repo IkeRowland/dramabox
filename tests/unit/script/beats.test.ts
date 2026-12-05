@@ -77,51 +77,21 @@ test("accept waits for a saved length and a saved beat, and rewrite waits for ac
   expect(parseBeatWrite({ targetSeconds: 0 }).ok).toBe(false);
 });
 
-test("the script column shows the length and the beats above the editor", () => {
+test("the script column does not ask for a length or accepted beats before Rewrite", () => {
   const open = renderToStaticMarkup(
     createElement(ScriptColumn, {
-      mode: "rewrite",
       text: "INT. ROOM",
       revision: "plan-open",
       episodeId: "episode-1",
       rewritePhase: "finished",
-      targetSeconds: 90,
-      beats: acceptedBeat,
     }),
   );
-  const lengthAt = open.indexOf("data-episode-length");
-  const editorAt = open.indexOf("<textarea");
-  expect(lengthAt).toBeGreaterThan(-1);
-  expect(open).toContain("data-beat-list");
-  expect(open).toContain("Ada opens the door.");
-  expect(open).toContain("Accept beats");
-  expect(lengthAt).toBeLessThan(editorAt);
-  expect(withoutClass(buttonMarkup(open, "accept-beats"))).not.toContain("disabled");
-  expect(withoutClass(buttonMarkup(open, "rewrite-again"))).toContain("disabled");
-  expect(buttonMarkup(open, "rewrite-again")).toContain("until the beats are accepted");
-
-  const bare = renderToStaticMarkup(
-    createElement(ScriptColumn, {
-      mode: "rewrite",
-      text: "INT. ROOM",
-      revision: "plan-bare",
-      episodeId: "episode-1",
-      rewritePhase: "finished",
-    }),
-  );
-  expect(withoutClass(buttonMarkup(bare, "accept-beats"))).toContain("disabled");
-  expect(bare).toContain('data-episode-length');
-
-  const raw = renderToStaticMarkup(
-    createElement(ScriptColumn, {
-      mode: "raw",
-      text: "Hello draft",
-      revision: "plan-raw",
-      episodeId: "episode-1",
-    }),
-  );
-  expect(withoutClass(buttonMarkup(raw, "skip-rewrite"))).not.toContain("disabled");
-  expect(raw).toContain("data-episode-length");
+  expect(open).not.toContain("data-episode-length");
+  expect(open).not.toContain("data-beat-list");
+  expect(open).not.toContain("Accept beats");
+  expect(open).not.toContain("Skip rewrite");
+  expect(withoutClass(buttonMarkup(open, "rewrite"))).not.toContain("disabled");
+  expect(buttonMarkup(open, "rewrite")).toContain("Rewrite");
 });
 
 test("the project card reads target seconds for the duration", () => {

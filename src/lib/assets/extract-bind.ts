@@ -341,6 +341,103 @@ export function parseExtractBlocks(kind: ExtractKind, outputText: string): Extra
   return collapsed.slice(0, 3);
 }
 
+export type BuildCharacterBlock = {
+  kind: "character";
+  name: string;
+  role: "protagonist" | "supporting" | "extra";
+  appearance: string;
+  styling: string;
+  speechNote: string;
+  speechSample: string;
+  prompt: string;
+};
+
+export type BuildSceneBlock = SceneBlock & { prompt: string };
+
+export type BuildPropBlock = PropBlock & { prompt: string };
+
+export type BuildBlock = BuildCharacterBlock | BuildSceneBlock | BuildPropBlock;
+
+const buildCharacterKeys = ["Character", "Role", "Appearance", "Styling", "Speech", "Sample", "Prompt"] as const;
+
+function parseBuildCharacter(lines: readonly string[]): BuildCharacterBlock | null {
+  if (lines.length !== buildCharacterKeys.length) return null;
+  const values: string[] = [];
+  for (let index = 0; index < buildCharacterKeys.length; index += 1) {
+    const key = buildCharacterKeys[index] ?? "";
+    const allowEmpty = key === "Speech" || key === "Sample" || key === "Prompt";
+    const value = allowEmpty ? readListed(lines[index] ?? "", key, true) : readValue(lines[index] ?? "", key);
+    if (value === null) return null;
+    values.push(value);
+  }
+  const name = canonicalName(values[0] ?? "");
+  const role = values[1] ?? "";
+  const appearance = values[2] ?? "";
+  const styling = values[3] ?? "";
+  if (name === "" || !roles.has(role)) return null;
+  return {
+    kind: "character",
+    name,
+    role: role as BuildCharacterBlock["role"],
+    appearance,
+    styling,
+    speechNote: oneLine(values[4] ?? ""),
+    speechSample: oneLine(values[5] ?? ""),
+    prompt: (values[6] ?? "").trim(),
+  };
+}
+
+function parseBuildScene(lines: readonly string[]): BuildSceneBlock | null {
+  if (lines.length !== sceneKeys.length + 1) return null;
+  const scene = parseScene(lines.slice(0, sceneKeys.length));
+  if (!scene) return null;
+  const prompt = readListed(lines[sceneKeys.length] ?? "", "Prompt", true);
+  if (prompt === null) return null;
+  return { ...scene, prompt: prompt.trim() };
+}
+
+function parseBuildProp(lines: readonly string[]): BuildPropBlock | null {
+  if (lines.length !== propKeys.length + 1) return null;
+  const prop = parseProp(lines.slice(0, propKeys.length));
+  if (!prop) return null;
+  const prompt = readListed(lines[propKeys.length] ?? "", "Prompt", true);
+  if (prompt === null) return null;
+  return { ...prop, prompt: prompt.trim() };
+}
+
+export function parseBuildAssets(outputText: string, kinds: readonly ExtractKind[]): BuildBlock[] {
+  const wanted = new Set(kinds);
+  const characters: BuildCharacterBlock[] = [];
+  const scenes: BuildSceneBlock[] = [];
+  const props: BuildPropBlock[] = [];
+  for (const lines of splitBlocks(outputText)) {
+    const head = lines[0] ?? "";
+    if (wanted.has("character") && head.startsWith("Character:")) {
+      const block = parseBuildCharacter(lines);
+      if (block) characters.push(block);
+    } else if (wanted.has("scene") && head.startsWith("Scene:")) {
+      const block = parseBuildScene(lines);
+      if (block) scenes.push(block);
+    } else if (wanted.has("prop") && head.startsWith("Prop:")) {
+      const block = parseBuildProp(lines);
+      if (block) props.push(block);
+    }
+  }
+  const ranked = collapseLater(props, (block) => block.name);
+  ranked.sort((left, right) => {
+    const byRank = Number(left.rank) - Number(right.rank);
+    if (byRank !== 0) return byRank;
+    if (left.name < right.name) return -1;
+    if (right.name < left.name) return 1;
+    return 0;
+  });
+  return [
+    ...collapseLater(characters, (block) => block.name),
+    ...collapseLater(scenes, (block) => sceneMatchKey(block.location, block.time)),
+    ...ranked.slice(0, 3),
+  ];
+}
+
 function activeRow(asset: ExistingAsset): boolean {
   return asset.deletedAt == null && asset.trashedAt == null;
 }

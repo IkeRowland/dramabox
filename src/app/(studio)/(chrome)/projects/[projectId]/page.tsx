@@ -6,6 +6,7 @@ import {
 } from "../../../../../components/projects/AssetLibraryPanel";
 import { EpisodeSection } from "../../../../../components/projects/EpisodeSection";
 import type { ProjectEpisodeCard } from "../../../../../components/projects/EpisodeCard";
+import { ProjectScriptProgress } from "../../../../../components/projects/ProjectScriptProgress";
 import { ProjectSectionTabs } from "../../../../../components/projects/ProjectSectionTabs";
 import { ProjectSummaryBar } from "../../../../../components/projects/ProjectSummaryBar";
 import type { ProjectStyleChoice } from "./edit-project-form";
@@ -19,6 +20,7 @@ import type { AspectRatio } from "../../../../../lib/domain/project";
 import { favoritesForOrganization } from "../../../../../lib/assets/favorites";
 import { preferredSceneNumber, sceneNumbersForAsset } from "../../../../../lib/assets/scene-state";
 import { durationFromTargetSeconds, mergeExists, readTargetSeconds } from "../../../../../lib/projects/episode-card";
+import { parseProjectScriptJob, type ProjectScriptJobState } from "../../../../../lib/script/project-script-job";
 import { createClient } from "../../../../../lib/supabase/server";
 
 function factText(facts: unknown, key: string): string {
@@ -357,6 +359,46 @@ async function ProjectDetails({
   }
   seasons.sort((left, right) => left.position - right.position);
 
+  const episodeIds = seasons.flatMap((season) => season.episodes.map((episode) => episode.id));
+  let scriptJob: {
+    id: string;
+    status: string;
+    failureReason: string | null;
+    state: ProjectScriptJobState;
+  } | null = null;
+  if (episodeIds.length > 0) {
+    const jobsLoaded = await supabase
+      .from("jobs")
+      .select("id, status, failure_reason, output_text, created_at")
+      .in("episode_id", episodeIds)
+      .eq("organization_id", member.organizationId)
+      .eq("stage", "rewrite")
+      .order("created_at", { ascending: false });
+    if (!jobsLoaded.error && Array.isArray(jobsLoaded.data)) {
+      for (const job of jobsLoaded.data) {
+        const record = job as {
+          id?: unknown;
+          status?: unknown;
+          failure_reason?: unknown;
+          output_text?: unknown;
+        };
+        if (typeof record.id !== "string" || typeof record.status !== "string") continue;
+        const state = parseProjectScriptJob(
+          typeof record.output_text === "string" ? record.output_text : null,
+          row.id,
+        );
+        if (!state) continue;
+        scriptJob = {
+          id: record.id,
+          status: record.status,
+          failureReason: typeof record.failure_reason === "string" ? record.failure_reason : null,
+          state,
+        };
+        break;
+      }
+    }
+  }
+
   const current = seasons[0] ?? null;
   const episodes = current?.episodes ?? [];
   const activeEpisodes = episodes.filter((episode) => episode.trashedAt == null);
@@ -427,11 +469,12 @@ async function ProjectDetails({
         {...packChoice}
       />
       <ProjectSectionTabs
-        projectId={row.id}
-        showLibrary={showLibrary}
-        episodeCount={activeEpisodes.length}
-        libraryCount={libraryCount}
-      />
+          projectId={row.id}
+          showLibrary={showLibrary}
+          episodeCount={activeEpisodes.length}
+          libraryCount={libraryCount}
+        />
+      <ProjectScriptProgress projectId={row.id} job={scriptJob} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         {showLibrary ? (
           assetsLoaded.error ? (

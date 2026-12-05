@@ -132,13 +132,13 @@ export const assetActionDisabledSuffix = " is unavailable until extraction can r
 export const addAssetDisabledSuffix = " is unavailable until an asset can be added.";
 export const cardActionDisabledSuffix = " is unavailable until an asset exists.";
 
+export const buildAssetsLabel = "Build assets";
+export const buildingAssetsStatus = "Building assets.";
+export const buildAssetsConfirm = "Build assets with Grok 4.7. xAI bills your Grok account.";
+
 export const assetToolbar = [
-  { label: "Re-extract characters", accent: false },
-  { label: "Re-extract scenes", accent: false },
-  { label: "Re-extract props", accent: false },
-  { label: "Batch characters", accent: true },
-  { label: "Batch scenes", accent: true },
-  { label: "Batch props", accent: true },
+  { label: "Build all assets", accent: true, rebuild: false },
+  { label: "Re-build all assets", accent: false, rebuild: true },
 ] as const;
 
 export const assetGroups = [

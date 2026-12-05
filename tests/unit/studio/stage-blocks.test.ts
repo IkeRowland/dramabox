@@ -8,8 +8,8 @@ test("blocked stages name the missing prerequisite and the path back", () => {
     path: "/raw",
   });
   expect(stageBlocks.assets).toEqual({
-    reason: "The script is not locked. Extraction comes after a locked script.",
-    linkLabel: "Back to AI rewrite",
+    reason: "The script is not locked. Asset production comes after a locked script.",
+    linkLabel: "Back to script",
     path: "/script",
   });
   expect(stageBlocks.video).toEqual({
@@ -24,7 +24,7 @@ test("blocked stages name the missing prerequisite and the path back", () => {
   });
   expect(stageBlocks.storyboard).toEqual({
     reason: "The script is not locked. Storyboard breakdown comes after a locked script.",
-    linkLabel: "Back to AI rewrite",
+    linkLabel: "Back to script",
     path: "/script",
   });
 });

@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { z } from "zod";
 import {
   accessFailureMessage,
@@ -5,7 +6,12 @@ import {
   publicAccessCode,
   requireMember,
 } from "../../../lib/auth/require-member";
+import { assertGenerationAllowed } from "../../../lib/jobs/generation-allowed";
+import { gateSourceCreate } from "../../../lib/projects/source-text";
+import { runProjectScriptJob, startProjectScriptJob } from "../../../lib/script/run-project-scripts";
 import { createClient } from "../../../lib/supabase/server";
+
+export const maxDuration = 300;
 
 const createProjectSchema = z.strictObject({
   name: z.string().trim().min(1),
@@ -13,6 +19,7 @@ const createProjectSchema = z.strictObject({
   aspectRatio: z.enum(["16:9", "9:16"]),
   genre: z.string().trim().min(1).optional(),
   logline: z.string().trim().min(1).optional(),
+  sourceText: z.string().optional(),
 });
 
 const raisedMessages = {
@@ -120,13 +127,53 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const supabase = await createClient();
-  const created = await supabase.rpc("create_project", {
+  const createArgs = {
     name: parsed.data.name,
     aspect_ratio: parsed.data.aspectRatio,
     visual_style_id: parsed.data.visualStyleId,
     genre: parsed.data.genre ?? null,
     logline: parsed.data.logline ?? null,
-  });
+  };
+
+  if (parsed.data.sourceText !== undefined) {
+    const sourceText = parsed.data.sourceText;
+    const begun = await gateSourceCreate(sourceText, {
+      assertAllowed: () => assertGenerationAllowed(member.organizationId),
+      createProject: async () => {
+        const created = await supabase.rpc("create_project", createArgs);
+        if (created.error) {
+          const mapped = mapRpcError(created.error.message);
+          const body = (await mapped.json()) as { error?: { message?: string } };
+          return { ok: false, message: body.error?.message ?? "That project could not be created." };
+        }
+        if (typeof created.data !== "string" || created.data.length === 0) {
+          return { ok: false, message: "That project could not be created." };
+        }
+        const started = await startProjectScriptJob({
+          projectId: created.data,
+          organizationId: member.organizationId,
+          sourceText,
+          supabase,
+        });
+        if (!started.ok) return started;
+        const projectId = created.data;
+        const jobId = started.jobId;
+        after(() => {
+          void runProjectScriptJob({
+            jobId,
+            projectId,
+            organizationId: member.organizationId,
+            supabase,
+          });
+        });
+        return { ok: true, id: projectId };
+      },
+    });
+    if (!begun.ok) return apiError(begun.status, "validation", begun.message);
+    return Response.json({ id: begun.id }, { status: 201 });
+  }
+
+  const created = await supabase.rpc("create_project", createArgs);
 
   if (created.error) {
     return mapRpcError(created.error.message);

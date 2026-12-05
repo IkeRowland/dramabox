@@ -11,8 +11,8 @@ export const stageBlocks = {
     path: "/raw",
   },
   assets: {
-    reason: "The script is not locked. Extraction comes after a locked script.",
-    linkLabel: "Back to AI rewrite",
+    reason: "The script is not locked. Asset production comes after a locked script.",
+    linkLabel: "Back to script",
     path: "/script",
   },
   video: {
@@ -22,7 +22,7 @@ export const stageBlocks = {
   },
   storyboard: {
     reason: "The script is not locked. Storyboard breakdown comes after a locked script.",
-    linkLabel: "Back to AI rewrite",
+    linkLabel: "Back to script",
     path: "/script",
   },
   merge: {

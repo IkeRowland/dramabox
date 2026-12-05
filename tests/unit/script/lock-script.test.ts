@@ -1,9 +1,12 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import {
   lockUnavailableName,
   mapLockRpcError,
+  missingSceneHeadingMessage,
   parseLockBody,
   reversalRepeatMessage,
+  scriptHasSceneHeading,
   unlockWarning,
 } from "../../../src/lib/script/lock-script";
 
@@ -38,6 +41,15 @@ test("lock errors use the published sentences", () => {
   });
   expect(unlockWarning).toBe("Unlocking clears image and shot approvals. The files stay.");
   expect(lockUnavailableName).toBe("Lock is unavailable until the script is saved.");
+  expect(missingSceneHeadingMessage).toBe("Write a scene heading before locking.");
+  expect(scriptHasSceneHeading("")).toBe(false);
+  expect(scriptHasSceneHeading("INT. ROOM")).toBe(false);
+  expect(scriptHasSceneHeading("## S01 | INT · Room | Dusk")).toBe(true);
+  const route = readFileSync("src/app/api/episodes/[episodeId]/lock/route.ts", "utf8");
+  expect(route).toContain("scriptHasSceneHeading");
+  expect(route).toContain("missingSceneHeadingMessage");
+  expect(route).not.toContain("target_seconds");
+  expect(route).not.toContain("beats_accepted_at");
   expect(mapLockRpcError("reversal_repeat\nhidden identity")).toEqual({
     status: 409,
     code: "validation",

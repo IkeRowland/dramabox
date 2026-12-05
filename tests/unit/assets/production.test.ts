@@ -57,19 +57,8 @@ function buttonWith(html: string, label: string): string {
 test("asset production copy matches the empty studio", () => {
   expect(assetTitle).toBe("Asset production");
   expect(readyTotalLabel).toBe("0/0 ready");
-  expect(assetToolbar.map((action) => action.label)).toEqual([
-    "Re-extract characters",
-    "Re-extract scenes",
-    "Re-extract props",
-    "Batch characters",
-    "Batch scenes",
-    "Batch props",
-  ]);
-  expect(assetToolbar.filter((action) => action.accent).map((action) => action.label)).toEqual([
-    "Batch characters",
-    "Batch scenes",
-    "Batch props",
-  ]);
+  expect(assetToolbar.map((action) => action.label)).toEqual(["Build all assets", "Re-build all assets"]);
+  expect(assetToolbar.filter((action) => action.accent).map((action) => action.label)).toEqual(["Build all assets"]);
   expect(assetGroups.map((group) => group.label)).toEqual(["Characters", "Scenes", "Props"]);
 });
 
@@ -136,10 +125,11 @@ test("a locked asset list shows the linked character and keeps generate closed",
   expect(html).toContain(readyTotalText(1));
   expect(html).not.toContain("The script is not locked.");
   expect(html).not.toContain('data-empty-card="characters"');
-  expect(buttonWith(html, "Re-extract characters")).not.toContain('aria-disabled="true"');
-  expect(buttonWith(html, "Re-extract scenes")).not.toContain('aria-disabled="true"');
-  expect(buttonWith(html, "Re-extract props")).not.toContain('aria-disabled="true"');
-  expect(buttonWith(html, "Batch characters")).toContain('aria-disabled="true"');
+  expect(buttonWith(html, "Build all assets")).not.toContain('aria-disabled="true"');
+  expect(buttonWith(html, "Re-build all assets")).not.toContain('aria-disabled="true"');
+  expect(buttonWith(html, "Build assets")).not.toContain('aria-disabled="true"');
+  expect(html).not.toContain("Re-extract characters");
+  expect(html).not.toContain("Batch characters");
   expect(buttonWith(html, "Add")).not.toContain('aria-disabled="true"');
   expect(buttonWith(html, generateAssetLabel)).toContain('aria-disabled="true"');
   expect(buttonWith(html, uploadAssetLabel)).not.toContain('aria-disabled="true"');
@@ -157,7 +147,9 @@ test("an unlocked asset surface keeps extraction closed", () => {
   );
   expect(html).toContain("The script is not locked.");
   expect(html).not.toContain(buildPromptLabel);
-  expect(buttonWith(html, "Re-extract characters")).toContain('aria-disabled="true"');
+  expect(buttonWith(html, "Build all assets")).toContain('aria-disabled="true"');
+  expect(buttonWith(html, "Re-build all assets")).toContain('aria-disabled="true"');
+  expect(buttonWith(html, "Build assets")).toContain('aria-disabled="true"');
 });
 
 test("a locked card shows the stored prompt and can build one still prompt", () => {

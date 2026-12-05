@@ -10,7 +10,8 @@ import { extractPrompt } from "../assets/extract-prompt";
 import type { Fact } from "../domain/fact";
 import type { ExtractKind } from "../domain/job";
 import { mapFactRow } from "../facts/save-fact";
-import { rewritePrompt, sortFacts } from "../facts/rewrite-prompt";
+import { sortFacts } from "../facts/rewrite-prompt";
+import { episodeRewritePrompt, parseProfessionalScript, type ScriptFactLine } from "../script/professional-prompt";
 import { grokRequestFailedMessage, type GrokJobPatch } from "../grok/client";
 import {
   buildAssetPrompt,
@@ -135,37 +136,64 @@ async function episodePrompt(
     return extractPrompt(job.extractKind, script, names, []);
   }
 
+  if (job.stage !== "rewrite") return "";
+
   const raw = typeof row.raw_text === "string" ? row.raw_text : "";
-  if (raw.trim() === "") return "";
-  const seconds = typeof row.target_seconds === "number" ? row.target_seconds : 0;
-  const beatsRead = await admin
-    .from("episode_beats")
-    .select("position, body")
-    .eq("episode_id", job.episodeId)
-    .eq("organization_id", job.organizationId)
-    .order("position", { ascending: true });
-  const beats = ((beatsRead.data ?? []) as Array<{ body?: unknown }>)
-    .map((beat) => (typeof beat.body === "string" ? beat.body.trim() : ""))
-    .filter((body) => body !== "");
+  const script = typeof row.script === "string" ? row.script : "";
+  const context = await rewritePromptContext(admin, job.organizationId, row.season_id, job.episodeId);
+  return episodeRewritePrompt(script, raw, context);
+}
+
+async function rewritePromptContext(
+  admin: Admin,
+  organizationId: string,
+  seasonId: unknown,
+  episodeId: string,
+): Promise<{ worldRules: string; packBody: string | null; facts: Fact[] }> {
+  let worldRules = "";
+  let packBody: string | null = null;
+  if (typeof seasonId === "string") {
+    const season = await admin
+      .from("seasons")
+      .select("world_rules, project_id")
+      .eq("id", seasonId)
+      .maybeSingle();
+    const seasonRow = season.data as { world_rules?: unknown; project_id?: unknown } | null;
+    if (!season.error && seasonRow) {
+      if (typeof seasonRow.world_rules === "string") worldRules = seasonRow.world_rules;
+      if (typeof seasonRow.project_id === "string") {
+        const project = await admin
+          .from("projects")
+          .select("prompt_pack_id")
+          .eq("id", seasonRow.project_id)
+          .eq("organization_id", organizationId)
+          .maybeSingle();
+        const packId = (project.data as { prompt_pack_id?: unknown } | null)?.prompt_pack_id;
+        if (!project.error && typeof packId === "string") {
+          const pack = await admin
+            .from("prompt_packs")
+            .select("body")
+            .eq("id", packId)
+            .eq("organization_id", organizationId)
+            .maybeSingle();
+          const body = (pack.data as { body?: unknown } | null)?.body;
+          if (!pack.error && typeof body === "string") packBody = body;
+        }
+      }
+    }
+  }
   const factsRead = await admin
     .from("facts")
     .select("id, episode_id, kind, subject, statement, still_true, source_episode_id, from_scene, until_scene")
-    .eq("episode_id", job.episodeId)
-    .eq("organization_id", job.organizationId);
+    .eq("episode_id", episodeId)
+    .eq("organization_id", organizationId);
   const facts = sortFacts(
     ((factsRead.data ?? []) as unknown[]).flatMap((factRow) => {
       const fact = mapFactRow(factRow);
       return fact ? [fact] : [];
     }),
   );
-  let worldRules = "";
-  if (typeof row.season_id === "string") {
-    const season = await admin.from("seasons").select("world_rules").eq("id", row.season_id).maybeSingle();
-    const rules = (season.data as { world_rules?: unknown } | null)?.world_rules;
-    if (typeof rules === "string") worldRules = rules;
-  }
-  const plan = seconds > 0 && beats.length > 0 ? { targetSeconds: seconds, beats } : null;
-  return rewritePrompt(raw, facts, null, plan, null, null, { worldRules });
+  return { worldRules, packBody, facts };
 }
 
 async function stylePrompt(
@@ -386,14 +414,69 @@ function jobColumns(patch: GrokJobPatch): {
   };
 }
 
+export async function saveParsedRewrite(
+  output: string,
+  store: {
+    saveScript: (script: string) => Promise<boolean>;
+    replaceFacts: (facts: readonly ScriptFactLine[]) => Promise<boolean>;
+  },
+): Promise<boolean> {
+  const parsed = parseProfessionalScript(output);
+  if (!parsed.ok) return false;
+  const factsSaved = await store.replaceFacts(parsed.facts);
+  if (!factsSaved) return false;
+  return store.saveScript(parsed.script);
+}
+
+async function replaceEpisodeFacts(
+  admin: Admin,
+  episodeId: string,
+  organizationId: string,
+  facts: readonly ScriptFactLine[],
+): Promise<boolean> {
+  const removed = await admin
+    .from("facts")
+    .delete()
+    .eq("episode_id", episodeId)
+    .eq("organization_id", organizationId);
+  if (removed.error) return false;
+  const rows = facts.flatMap((fact) => {
+    const subject = fact.subject.trim();
+    const statement = fact.statement.trim();
+    if (subject === "" || statement === "") return [];
+    return [
+      {
+        episode_id: episodeId,
+        organization_id: organizationId,
+        kind: fact.kind,
+        subject,
+        statement,
+        still_true: fact.untilScene === null,
+        source_episode_id: episodeId,
+        from_scene: fact.fromScene,
+        until_scene: fact.untilScene,
+      },
+    ];
+  });
+  if (rows.length === 0) return true;
+  const inserted = await admin.from("facts").insert(rows);
+  return !inserted.error;
+}
+
 async function applyText(admin: Admin, job: GrokJob, text: string): Promise<boolean> {
   if (job.stage === "rewrite" && job.episodeId) {
-    const saved = await admin
-      .from("episodes")
-      .update({ script: text })
-      .eq("id", job.episodeId)
-      .eq("organization_id", job.organizationId);
-    return !saved.error;
+    const episodeId = job.episodeId;
+    return saveParsedRewrite(text, {
+      replaceFacts: (facts) => replaceEpisodeFacts(admin, episodeId, job.organizationId, facts),
+      saveScript: async (script) => {
+        const saved = await admin
+          .from("episodes")
+          .update({ script })
+          .eq("id", episodeId)
+          .eq("organization_id", job.organizationId);
+        return !saved.error;
+      },
+    });
   }
   if (job.stage === "beats" && job.episodeId) {
     const bodies = text.split("\n").flatMap((line) => {

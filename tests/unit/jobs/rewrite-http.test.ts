@@ -4,6 +4,8 @@ import { mapRewriteRpcError, parseRewriteBody } from "../../../src/lib/jobs/rewr
 test("an empty rewrite body parses and unknown fields do not", () => {
   expect(parseRewriteBody({})).toEqual({ ok: true });
   expect(parseRewriteBody({ extra: true }).ok).toBe(false);
+  expect(parseRewriteBody({ targetSeconds: 90 }).ok).toBe(false);
+  expect(parseRewriteBody({ beats: ["Ada opens the door."] }).ok).toBe(false);
 });
 
 test("rewrite rpc failures map to the route status, code, and message", () => {

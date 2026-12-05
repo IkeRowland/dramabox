@@ -15,20 +15,11 @@ import {
   uploadCharacterImage,
 } from "../../app/(studio)/episodes/[episodeId]/assets/sheet-actions";
 import { trashAssets } from "../../app/(studio)/(chrome)/projects/trash-actions";
-import {
-  batchBillLine,
-  batchCountLine,
-  batchEligible,
-  batchImageModel,
-  batchStillTitle,
-  runBatch,
-  type BatchKind,
-} from "../../lib/assets/batch";
+import { batchBillLine, batchCountLine, batchImageModel, batchStillTitle } from "../../lib/assets/batch";
 import { blankPlaceholder, blankQuestion, plainAssetError } from "../../lib/assets/blanks";
 import { shownStoredPrompt } from "../../lib/assets/prompt-stale";
 import { laterChangeLine, sheetWardrobe, firstWardrobeScene } from "../../lib/assets/scene-state";
 import type { Fact } from "../../lib/domain/fact";
-import { sceneNumberPattern } from "../../lib/facts/span";
 import { canApproveAssetStill, canApproveCharacterSheet, portraitNeedsSheet } from "../../lib/assets/sheet";
 import type { ExtractKind } from "../../lib/domain/job";
 import { api } from "../../lib/api";
@@ -38,7 +29,10 @@ import {
   assetGroups,
   assetTitle,
   assetToolbar,
+  buildAssetsConfirm,
+  buildAssetsLabel,
   buildPromptLabel,
+  buildingAssetsStatus,
   buildingPromptStatus,
   makingPictureStatus,
   cardNextStep,
@@ -71,17 +65,7 @@ import { StatusChip } from "../ui/StatusChip";
 import { SecondaryButton } from "../ui/SecondaryButton";
 import { TextField } from "../ui/TextField";
 
-const reextractKind: Record<string, ExtractKind> = {
-  "Re-extract characters": "character",
-  "Re-extract scenes": "scene",
-  "Re-extract props": "prop",
-};
-
-const batchKindForLabel: Record<string, BatchKind> = {
-  "Batch characters": "character",
-  "Batch scenes": "scene",
-  "Batch props": "prop",
-};
+const allKinds = ["character", "scene", "prop"] as const satisfies readonly ExtractKind[];
 
 const groupKind: Record<(typeof assetGroups)[number]["id"], ExtractKind> = {
   characters: "character",
@@ -166,7 +150,6 @@ export function AssetProduction({
   places = [],
   sites = [],
   openBlanks = [],
-  aspectRatio = "16:9",
   cast = [],
   seasonFacts = [],
 }: {
@@ -185,8 +168,51 @@ export function AssetProduction({
   cast?: readonly LinkedAsset[];
   seasonFacts?: readonly Fact[];
 }) {
+  const router = useRouter();
+  const sending = useRef(false);
+  const [buildingAssets, setBuildingAssets] = useState(false);
+  const [buildError, setBuildError] = useState("");
+  const [pendingBuild, setPendingBuild] = useState<{ kinds: readonly ExtractKind[]; rebuild: boolean; label: string } | null>(
+    null,
+  );
   const total = assets.length;
   const ready = readyLibraryCount(assets);
+
+  function askBuild(kinds: readonly ExtractKind[], rebuild: boolean, label: string) {
+    if (!scriptLocked || sending.current || buildingAssets || projectId === "" || episodeId === "") return;
+    setBuildError("");
+    setPendingBuild({ kinds, rebuild, label });
+  }
+
+  async function confirmBuild() {
+    if (!pendingBuild || sending.current || buildingAssets) return;
+    if (!scriptLocked || projectId === "" || episodeId === "") return;
+    const request = pendingBuild;
+    sending.current = true;
+    setBuildingAssets(true);
+    setBuildError("");
+    setPendingBuild(null);
+    try {
+      await api<{ ok: true }>(`/api/projects/${projectId}/build-assets`, {
+        method: "POST",
+        body: JSON.stringify({
+          confirm: true,
+          episodeId,
+          kinds: request.kinds,
+          rebuild: request.rebuild,
+        }),
+      });
+      router.refresh();
+    } catch (caught) {
+      const message = thrownMessage(caught);
+      if (message) setBuildError(message);
+    } finally {
+      sending.current = false;
+      setBuildingAssets(false);
+    }
+  }
+
+  const buildLine = buildingAssets ? buildingAssetsStatus : buildError;
   return (
     <section data-asset-production className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -194,27 +220,92 @@ export function AssetProduction({
           <h1 className="text-base font-bold text-text">{assetTitle}</h1>
           <p className="text-sm text-text-muted tabular-nums">{readyTotalText(total, ready)}</p>
         </div>
-        {scriptLocked ? (
-          <ExtractToolbar
-            projectId={projectId}
-            episodeId={episodeId}
-            openKinds={openKinds}
-            assets={assets}
-            aspectRatio={aspectRatio}
-          />
-        ) : (
+        <div className="flex flex-col items-end gap-2">
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {assetToolbar.map((action) => (
-              <DisabledPill
-                key={action.label}
-                label={action.label}
-                suffix={assetActionDisabledSuffix}
-                tone={action.accent ? "accent" : "default"}
-              />
-            ))}
+            {assetToolbar.map((action) => {
+              const closed = !scriptLocked || buildingAssets;
+              if (closed) {
+                return action.accent ? (
+                  <PrimaryButton
+                    key={action.label}
+                    type="button"
+                    disabled
+                    aria-disabled="true"
+                    className="cursor-not-allowed"
+                  >
+                    {action.label}
+                  </PrimaryButton>
+                ) : (
+                  <DisabledPill
+                    key={action.label}
+                    label={action.label}
+                    suffix={assetActionDisabledSuffix}
+                    tone="default"
+                  />
+                );
+              }
+              if (action.accent) {
+                return (
+                  <PrimaryButton
+                    key={action.label}
+                    type="button"
+                    onClick={() => askBuild(allKinds, action.rebuild, action.label)}
+                  >
+                    {action.label}
+                  </PrimaryButton>
+                );
+              }
+              return (
+                <SecondaryButton
+                  key={action.label}
+                  type="button"
+                  onClick={() => askBuild(allKinds, action.rebuild, action.label)}
+                >
+                  {action.label}
+                </SecondaryButton>
+              );
+            })}
           </div>
-        )}
+          {buildLine !== "" ? (
+            <p role="status" className="text-sm text-text">
+              {buildLine}
+            </p>
+          ) : null}
+          {openKinds.map((kind) => (
+            <p key={kind} role="status" className="text-sm text-text">
+              {extractingStatus(kind)}
+            </p>
+          ))}
+        </div>
       </div>
+      {pendingBuild ? (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-scrim p-4 backdrop-blur-md"
+          onMouseDown={() => {
+            if (!buildingAssets) setPendingBuild(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-labelledby="build-assets-title"
+            className="flex w-[440px] max-w-full flex-col gap-5 rounded-dialog border border-border bg-raised p-6 shadow-card md:w-[520px]"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <h2 id="build-assets-title" className="text-base font-bold text-text">
+              {pendingBuild.label}
+            </h2>
+            <p className="text-sm text-text">{buildAssetsConfirm}</p>
+            <div className="flex justify-end gap-2">
+              <SecondaryButton type="button" disabled={buildingAssets} onClick={() => setPendingBuild(null)}>
+                Cancel
+              </SecondaryButton>
+              <PrimaryButton type="button" disabled={buildingAssets} onClick={() => void confirmBuild()}>
+                {pendingBuild.label}
+              </PrimaryButton>
+            </div>
+          </div>
+        </div>
+      ) : null}
       {scriptLocked && total > 0 ? (
         <p className="text-sm text-text-muted">
           {openBlanks.length > 0
@@ -234,6 +325,8 @@ export function AssetProduction({
           scriptLocked={scriptLocked}
           projectId={projectId}
           episodeId={episodeId}
+          buildingAssets={buildingAssets}
+          onBuild={() => askBuild([groupKind[group.id]], false, buildAssetsLabel)}
           openPromptIds={openPromptIds}
           places={places}
           sites={sites}
@@ -315,6 +408,8 @@ function AssetGroup({
   scriptLocked,
   projectId,
   episodeId,
+  buildingAssets,
+  onBuild,
   openPromptIds,
   places,
   sites,
@@ -328,6 +423,8 @@ function AssetGroup({
   scriptLocked: boolean;
   projectId: string;
   episodeId: string;
+  buildingAssets: boolean;
+  onBuild: () => void;
   openPromptIds: readonly string[];
   places: readonly PlaceSummary[];
   sites: readonly SiteSummary[];
@@ -356,6 +453,21 @@ function AssetGroup({
             onClick={() => setAdding((open) => !open)}
           >
             {addAssetLabel}
+          </SecondaryButton>
+        ) : (
+          <DisabledPill label={buildAssetsLabel} suffix={assetActionDisabledSuffix} compact />
+        )}
+        {scriptLocked ? (
+          <SecondaryButton
+            type="button"
+            size="compact"
+            disabled={buildingAssets}
+            aria-disabled={buildingAssets ? "true" : undefined}
+            className={buildingAssets ? "cursor-not-allowed" : undefined}
+            aria-label={`Build assets for ${group.label}`}
+            onClick={onBuild}
+          >
+            {buildAssetsLabel}
           </SecondaryButton>
         ) : null}
       </div>
@@ -397,175 +509,6 @@ function AssetGroup({
         )}
       </div>
     </section>
-  );
-}
-
-function ExtractToolbar({
-  projectId,
-  episodeId,
-  openKinds,
-  assets,
-  aspectRatio,
-}: {
-  projectId: string;
-  episodeId: string;
-  openKinds: readonly ExtractKind[];
-  assets: readonly LinkedAsset[];
-  aspectRatio: "16:9" | "9:16";
-}) {
-  const router = useRouter();
-  const sending = useRef<Record<ExtractKind, boolean>>({
-    character: false,
-    scene: false,
-    prop: false,
-  });
-  const batching = useRef(false);
-  const [errors, setErrors] = useState<Partial<Record<ExtractKind, string>>>({});
-  const [batchKind, setBatchKind] = useState<BatchKind | null>(null);
-  const [batchNote, setBatchNote] = useState("");
-  const [batchPending, setBatchPending] = useState(false);
-  const chosen = batchKind ? batchEligible(assets, batchKind) : [];
-
-  async function start(kind: ExtractKind) {
-    if (projectId === "" || episodeId === "" || sending.current[kind]) return;
-    if (openKinds.includes(kind)) return;
-    sending.current[kind] = true;
-    setErrors((current) => ({ ...current, [kind]: "" }));
-    try {
-      await api<{ jobId: string }>(`/api/projects/${projectId}/extract`, {
-        method: "POST",
-        body: JSON.stringify({ episodeId, kind }),
-      });
-      router.refresh();
-    } catch (error) {
-      const message = thrownMessage(error);
-      if (message) setErrors((current) => ({ ...current, [kind]: message }));
-    } finally {
-      sending.current[kind] = false;
-    }
-  }
-
-  async function confirmBatch() {
-    if (!batchKind || batching.current) return;
-    batching.current = true;
-    setBatchPending(true);
-    setBatchNote("");
-    const eligible = batchEligible(assets, batchKind);
-    const ids = eligible.flatMap((asset) => {
-      if (asset.kind === "scene" && !sceneNumberPattern.test((asset.sceneNumber ?? "").trim())) return [];
-      return [asset.id];
-    });
-    try {
-      const result = await runBatch(ids, async (id) => {
-        const asset = eligible.find((item) => item.id === id);
-        const body =
-          asset?.kind === "scene"
-            ? { confirm: true, sceneNumber: asset.sceneNumber }
-            : { confirm: true };
-        try {
-          await api<{ jobId: string }>(`/api/assets/${id}/generate`, {
-            method: "POST",
-            body: JSON.stringify(body),
-          });
-          return { ok: true as const, jobId: id };
-        } catch (caught) {
-          return { ok: false as const, message: thrownMessage(caught) ?? "Check the text and try again." };
-        }
-      });
-      setBatchKind(null);
-      if (result.refusal) {
-        const started = result.started.length === 0 ? "No stills started." : `Started ${result.started.join(", ")}.`;
-        setBatchNote(`${started} ${result.refusal}`);
-      }
-      if (result.started.length > 0) router.refresh();
-    } finally {
-      batching.current = false;
-      setBatchPending(false);
-    }
-  }
-
-  return (
-    <div className="flex flex-col items-end gap-2">
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {assetToolbar.map((action) => {
-          const batchKindLabel = batchKindForLabel[action.label];
-          if (batchKindLabel) {
-            const eligible = batchEligible(assets, batchKindLabel);
-            if (eligible.length === 0) {
-              return (
-                <DisabledPill
-                  key={action.label}
-                  label={action.label}
-                  suffix={assetActionDisabledSuffix}
-                  tone={action.accent ? "accent" : "default"}
-                />
-              );
-            }
-            return (
-              <SecondaryButton
-                key={action.label}
-                type="button"
-                tone="accent"
-                onClick={() => {
-                  setBatchNote("");
-                  setBatchKind(batchKindLabel);
-                }}
-              >
-                {action.label}
-              </SecondaryButton>
-            );
-          }
-          const kind = reextractKind[action.label];
-          if (!kind) {
-            return (
-              <DisabledPill
-                key={action.label}
-                label={action.label}
-                suffix={assetActionDisabledSuffix}
-                tone={action.accent ? "accent" : "default"}
-              />
-            );
-          }
-          const open = openKinds.includes(kind);
-          return (
-            <SecondaryButton
-              key={action.label}
-              disabled={open}
-              aria-disabled={open ? "true" : undefined}
-              className={open ? "cursor-not-allowed" : undefined}
-              onClick={() => void start(kind)}
-            >
-              {action.label}
-            </SecondaryButton>
-          );
-        })}
-      </div>
-      {batchNote !== "" ? (
-        <p role="status" className="text-sm text-text">
-          {batchNote}
-        </p>
-      ) : null}
-      {batchKind ? (
-        <BatchStillDialog
-          count={chosen.length}
-          aspectRatio={aspectRatio}
-          pending={batchPending}
-          onCancel={() => setBatchKind(null)}
-          onConfirm={() => void confirmBatch()}
-        />
-      ) : null}
-      {(["character", "scene", "prop"] as const).map((kind) => {
-        const open = openKinds.includes(kind);
-        const error = errors[kind];
-        const line = open ? extractingStatus(kind) : error && error.trim() !== "" ? error : "";
-        if (line === "") return null;
-        return (
-          <p key={kind} role="status" className="text-sm text-text">
-            {line}
-          </p>
-        );
-      })}
-    </div>
   );
 }
 

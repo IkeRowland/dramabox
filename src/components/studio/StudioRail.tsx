@@ -21,7 +21,6 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   ExportIcon,
-  RawIcon,
   RewriteIcon,
   VideoIcon,
 } from "./icons";
@@ -42,7 +41,6 @@ function collapsedOnServer() {
 }
 
 function StageGlyph({ id }: { id: RailStageId }) {
-  if (id === "raw") return <RawIcon />;
   if (id === "script") return <RewriteIcon />;
   if (id === "assets") return <AssetIcon />;
   if (id === "shots") return <VideoIcon />;

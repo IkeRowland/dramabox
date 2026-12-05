@@ -1,6 +1,7 @@
 import type { Episode } from "../domain/episode";
 import type { JobStatus } from "../domain/job";
 import type { AspectRatio } from "../domain/project";
+import { maxProjectSourceCharacters, sourceConfirmCopy } from "./source-text";
 
 export type LauncherStatus = "not-started" | "in-progress" | "completed";
 
@@ -58,6 +59,7 @@ export type CreateProjectBody = {
   name: string;
   visualStyleId: string;
   aspectRatio: AspectRatio;
+  sourceText: string;
 };
 
 export const launcherCopy = {
@@ -79,6 +81,10 @@ export const launcherCopy = {
   aspectLandscape: "16:9 landscape",
   aspectPortrait: "9:16 portrait",
   stylesUnavailable: "Visual styles unavailable",
+  sourceLabel: "Paste episodes or a novel",
+  uploadNovel: "Upload a novel",
+  sourceConfirm: sourceConfirmCopy,
+  clearFile: "Clear",
 } as const;
 
 export const filterLabels: Record<LauncherFilter, string> = {
@@ -383,12 +389,14 @@ export function withStylePictures(presets: StylePreset[], rows: unknown): StyleP
   }));
 }
 
-export function canCreateProject(name: string, style: StylePreset | null): boolean {
+export function canCreateProject(name: string, style: StylePreset | null, source: string): boolean {
   return (
     name.trim() !== "" &&
     style != null &&
     style.name.trim() !== "" &&
-    style.promptFragment.trim() !== ""
+    style.promptFragment.trim() !== "" &&
+    source.trim() !== "" &&
+    source.length <= maxProjectSourceCharacters
   );
 }
 
@@ -397,10 +405,12 @@ export function buildCreateProjectBody(input: {
   name: string;
   style: StylePreset;
   aspectRatio: AspectRatio;
+  sourceText: string;
 }): CreateProjectBody {
   return {
     name: input.name.trim(),
     visualStyleId: input.style.id,
     aspectRatio: input.aspectRatio,
+    sourceText: input.sourceText,
   };
 }

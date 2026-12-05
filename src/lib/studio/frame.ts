@@ -8,7 +8,7 @@ export type FrameEpisode = {
   status: "draft" | "locked" | "done";
 };
 
-export type RailStageId = "raw" | "script" | "assets" | "shots" | "merge";
+export type RailStageId = "script" | "assets" | "shots" | "merge";
 
 export type RailGroupLabel = "Script" | "Production" | "Export";
 
@@ -43,10 +43,9 @@ const railCatalog: Array<{
   group: RailGroupLabel;
   id: RailStageId;
   label: string;
-  path: FrameStagePath;
+  path: "/script" | "/assets" | "/shots" | "/merge";
 }> = [
-  { group: "Script", id: "raw", label: "Raw content", path: "/raw" },
-  { group: "Script", id: "script", label: "AI rewrite", path: "/script" },
+  { group: "Script", id: "script", label: "Script", path: "/script" },
   { group: "Production", id: "assets", label: "Asset production", path: "/assets" },
   { group: "Production", id: "shots", label: "Video production", path: "/shots" },
   { group: "Export", id: "merge", label: "Merge and export", path: "/merge" },
@@ -57,7 +56,7 @@ const progressCatalog: Array<{
   label: ProgressSegment["label"];
   stages: readonly RailStageId[];
 }> = [
-  { id: "script", label: "Script", stages: ["raw", "script"] },
+  { id: "script", label: "Script", stages: ["script"] },
   { id: "assets", label: "Asset production", stages: ["assets"] },
   { id: "video", label: "Video production", stages: ["shots"] },
   { id: "export", label: "Export", stages: ["merge"] },
@@ -89,26 +88,21 @@ const jobStatusWords: Record<JobStatus, string> = {
 };
 
 function idFor(stagePath: FrameStagePath): RailStageId {
+  if (stagePath === "/raw") return "script";
   const row = railCatalog.find((item) => item.path === stagePath);
-  if (!row) return "raw";
+  if (!row) return "script";
   return row.id;
-}
-
-function rawReady(episode: FrameEpisode): boolean {
-  return episode.rawText.trim() !== "" || episode.scriptLockedAt !== null;
 }
 
 export function isStageComplete(id: RailStageId, episode: FrameEpisode): boolean {
   if (episode.status === "done") return true;
-  if (id === "raw") return rawReady(episode);
   if (id === "script") return episode.scriptLockedAt !== null;
   return false;
 }
 
 export function isStageBlocked(id: RailStageId, episode: FrameEpisode): boolean {
   if (episode.status === "done") return false;
-  if (id === "raw") return false;
-  if (id === "script") return !rawReady(episode);
+  if (id === "script") return false;
   if (id === "assets") return episode.scriptLockedAt === null;
   if (id === "shots") return !isStageComplete("assets", episode);
   return !isStageComplete("shots", episode);
@@ -175,7 +169,8 @@ export function phaseLabel(stagePath: FrameStagePath): RailGroupLabel {
 }
 
 export function stageLine(stagePath: FrameStagePath): string {
-  const label = railCatalog.find((row) => row.path === stagePath)?.label ?? "Raw content";
+  if (stagePath === "/raw") return "Stage · Script";
+  const label = railCatalog.find((row) => row.path === stagePath)?.label ?? "Script";
   return `Stage · ${label}`;
 }
 

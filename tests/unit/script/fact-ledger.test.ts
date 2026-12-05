@@ -145,7 +145,9 @@ test("the script page loads source titles and the column does not write", () => 
   const column = readFileSync("src/components/script/ScriptColumn.tsx", "utf8");
   const copy = readFileSync("src/lib/script/column.ts", "utf8");
 
-  expect(script).toContain("loadFactSourceTitles");
+  expect(script).not.toContain("loadFactSourceTitles");
+  expect(script).not.toContain("FactLedger");
+  expect(raw).toContain("redirect(`/episodes/${episodeId}/script`)");
   expect(raw).not.toContain("loadFactSourceTitles");
 
   for (const source of [raw, script, column, copy]) {

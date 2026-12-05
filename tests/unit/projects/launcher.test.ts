@@ -175,21 +175,24 @@ test("active presets omit retired styles and keep position order", () => {
 });
 
 test("create body is the insert payload and omits genre, logline, and aspect_ratio", () => {
-  expect(canCreateProject("  ", style)).toBe(false);
-  expect(canCreateProject("Night train", null)).toBe(false);
-  expect(canCreateProject("Night train", style)).toBe(true);
+  expect(canCreateProject("  ", style, "A night on the train.")).toBe(false);
+  expect(canCreateProject("Night train", null, "A night on the train.")).toBe(false);
+  expect(canCreateProject("Night train", style, "  ")).toBe(false);
+  expect(canCreateProject("Night train", style, "A night on the train.")).toBe(true);
 
   const body = buildCreateProjectBody({
     name: "  Night train  ",
     style,
     aspectRatio: "16:9",
+    sourceText: "A night on the train.",
   });
   expect(body).toEqual({
     name: "Night train",
     visualStyleId: "style-1",
     aspectRatio: "16:9",
+    sourceText: "A night on the train.",
   });
-  expect(Object.keys(body).sort()).toEqual(["aspectRatio", "name", "visualStyleId"]);
+  expect(Object.keys(body).sort()).toEqual(["aspectRatio", "name", "sourceText", "visualStyleId"]);
   expect(body).not.toHaveProperty("visualStyleName");
   expect(body).not.toHaveProperty("promptFragment");
   expect(body).not.toHaveProperty("genre");
@@ -236,6 +239,11 @@ test("the launcher canvas and dialog stay on the studio contract", () => {
   expect(card).toContain('href={`/projects/${project.id}`}');
   expect(dialog).toContain("w-[440px]");
   expect(dialog).toContain("buildCreateProjectBody");
+  expect(dialog).toContain("launcherCopy.sourceLabel");
+  expect(dialog).toContain("launcherCopy.uploadNovel");
+  expect(dialog).toContain(".txt,.md,.docx,.pdf");
+  expect(logic).toContain("Paste episodes or a novel");
+  expect(logic).toContain("Upload a novel");
   expect(dialog).toContain("selected.promptFragment");
   expect(dialog).toContain("Description not ready.");
   expect(dialog).toContain("Pictures not ready.");

@@ -17,6 +17,7 @@ import {
   grokImageModeratedMessage,
   grokText,
   grokTextModel,
+  scriptGrokTimeoutMs,
   grokVideo,
   grokVideoModel,
   grokRequestFailedMessage,
@@ -161,8 +162,10 @@ async function runGrokJob(job: GrokJob, organizationId: string, deps: SpawnDepen
     return;
   }
 
-  await postOne(async () => patchFromGrok(await grokText(opened.secret, job.prompt, fetchImpl)), (patch) =>
-    record(job, patch),
+  const timeoutMs = job.stage === "rewrite" ? scriptGrokTimeoutMs : undefined;
+  await postOne(
+    async () => patchFromGrok(await grokText(opened.secret, job.prompt, fetchImpl, timeoutMs)),
+    (patch) => record(job, patch),
   );
 }
 

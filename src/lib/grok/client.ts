@@ -171,7 +171,14 @@ export function patchFromGrok(result: GrokCall): GrokJobPatch {
   };
 }
 
-export function grokText(secret: string, prompt: string, fetchImpl: typeof fetch = fetch): Promise<GrokCall> {
+export const scriptGrokTimeoutMs = 180_000;
+
+export function grokText(
+  secret: string,
+  prompt: string,
+  fetchImpl: typeof fetch = fetch,
+  timeoutMs = 60_000,
+): Promise<GrokCall> {
   return postJson(
     secret,
     "/responses",
@@ -179,6 +186,7 @@ export function grokText(secret: string, prompt: string, fetchImpl: typeof fetch
     { model: grokTextModel, input: prompt },
     readText,
     fetchImpl,
+    timeoutMs,
   );
 }
 

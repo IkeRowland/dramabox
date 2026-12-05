@@ -34,8 +34,8 @@ test("a price above the estimate quotes sandbox, and a null estimate may continu
   });
 });
 
-test("rewrite start is blocked by a lock, empty raw, and an open rewrite", () => {
-  expect(rewriteStartBlock({ ...open, rawText: "   " })).toBe("raw_empty");
+test("rewrite start is blocked by a lock and an open rewrite, not by empty raw", () => {
+  expect(rewriteStartBlock({ ...open, rawText: "   " })).toBeNull();
   expect(rewriteStartBlock({ ...open, rawText: "", scriptLocked: true })).toBe("script_locked");
   expect(rewriteStartBlock({ ...open, scriptLocked: true })).toBe("script_locked");
   expect(rewriteStartBlock({ ...open, statuses: ["queued"] })).toBe("rewrite_running");
@@ -52,7 +52,7 @@ test("a finished rewrite can start again unless a newer job is still open", () =
   expect(rewritePhaseFor({ ...open, statuses: ["queued", "succeeded"] })).toBe("running");
   expect(rewritePhaseFor({ ...open, statuses: ["succeeded", "recoverable"] })).toBe("recover");
   expect(rewritePhaseFor({ ...open, statuses: ["failed"] })).toBe("start");
-  expect(rewritePhaseFor({ ...open, rawText: "   " })).toBe("blocked");
-  expect(rewritePhaseFor({ ...open, rawText: "", statuses: ["succeeded"] })).toBe("blocked");
+  expect(rewritePhaseFor({ ...open, rawText: "   " })).toBe("start");
+  expect(rewritePhaseFor({ ...open, rawText: "", statuses: ["succeeded"] })).toBe("finished");
   expect(rewritePhaseFor({ ...open, scriptLocked: true, statuses: ["succeeded"] })).toBe("blocked");
 });

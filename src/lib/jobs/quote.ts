@@ -12,11 +12,7 @@ export type ChatDraftQuote =
     }
   | { ok: false; code: "below_cost" };
 
-export type RewriteStartBlock =
-  | "script_locked"
-  | "raw_empty"
-  | "rewrite_running"
-  | "recoverable";
+export type RewriteStartBlock = "script_locked" | "rewrite_running" | "recoverable";
 
 export type RewritePhase = "start" | "running" | "recover" | "finished" | "blocked";
 
@@ -39,12 +35,11 @@ export function quoteChatDraft(row: ChatDraftQuoteRow | null): ChatDraftQuote {
 }
 
 export function rewriteStartBlock(input: {
-  rawText: string;
+  rawText?: string;
   scriptLocked: boolean;
   statuses: readonly string[];
 }): RewriteStartBlock | null {
   if (input.scriptLocked) return "script_locked";
-  if (input.rawText.trim() === "") return "raw_empty";
   if (input.statuses.includes("queued") || input.statuses.includes("running")) {
     return "rewrite_running";
   }
@@ -118,7 +113,7 @@ export function rewritePhaseFor(input: {
   const block = rewriteStartBlock(input);
   if (block === "rewrite_running") return "running";
   if (block === "recoverable") return "recover";
-  if (block === "script_locked" || block === "raw_empty") return "blocked";
+  if (block === "script_locked") return "blocked";
   if (input.statuses.includes("succeeded")) return "finished";
   if (block === null) return "start";
   return "blocked";

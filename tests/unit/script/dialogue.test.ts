@@ -81,7 +81,6 @@ test("dialogue marks map onto delivery and the script column shows the mark", ()
 
   const html = renderToStaticMarkup(
     createElement(ScriptColumn, {
-      mode: "rewrite",
       text: "Ada (V.O.): I left.\nBola (O.S., angry): Open it.\nChidi: Wait.",
       revision: "marks",
       episodeId: "episode-1",

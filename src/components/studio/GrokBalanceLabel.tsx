@@ -5,7 +5,7 @@ import {
   grokApiBalanceLabel,
   grokBalancePollMs,
   studioGrokBalanceLabel,
-} from "../../lib/organizations/grok-key";
+} from "../../lib/organizations/grok-balance-label";
 
 function finiteUsd(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;

@@ -29,11 +29,6 @@ type EpisodeRow = {
   status: string;
 };
 
-type CatalogPriceRow = {
-  credit_price: unknown;
-  latest_amount_usd: unknown;
-};
-
 const episodeColumns =
   "id, season_id, organization_id, position, title, resolution, raw_text, script, script_locked_at, status";
 
@@ -134,26 +129,8 @@ async function countExact(
   return read.count ?? 0;
 }
 
-function finitePrice(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string" && value.trim() !== "") {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return null;
-}
-
-function quotableDraft(row: CatalogPriceRow): boolean {
-  const price = finitePrice(row.credit_price);
-  if (price === null || price <= 0) return false;
-  if (row.latest_amount_usd === null) return true;
-  const latest = finitePrice(row.latest_amount_usd);
-  if (latest === null) return false;
-  return price > latest;
-}
-
 test.skipIf(missing.length > 0)(
-  "enqueue refuses empty raw and an empty catalog without inserting a job or a debit",
+  "enqueue starts a rewrite without raw text or accepted beats and does not debit",
   async () => {
     const owner = await signIn(env.STORY_ORG_OWNER_EMAIL, env.STORY_ORG_OWNER_PASSWORD);
     const other = await signIn(env.STORY_ORG_OTHER_EMAIL, env.STORY_ORG_OTHER_PASSWORD);
@@ -214,48 +191,30 @@ test.skipIf(missing.length > 0)(
     });
 
     const emptyRewrite = await member.rpc("enqueue_rewrite", { episode_id: first.id });
-    expect(emptyRewrite.data).toBeNull();
-    expect(emptyRewrite.error?.message ?? "").toContain("raw_empty");
-    expect(await countExact(member, "jobs", { episode_id: first.id })).toBe(jobsBefore);
+    expect(emptyRewrite.error).toBeNull();
+    expect(typeof emptyRewrite.data).toBe("string");
+    const jobId = emptyRewrite.data as string;
 
-    const novel = "Mara counted thirteen leaks before the tin roof went quiet.";
-    const saved = await member.rpc("save_episode_raw", {
-      episode_id: first.id,
-      raw_text: novel,
-    });
-    expect(saved.error).toBeNull();
+    const running = await member.rpc("enqueue_rewrite", { episode_id: first.id });
+    expect(running.data).toBeNull();
+    expect(running.error?.message ?? "").toContain("rewrite_running");
 
     const refused = await other.rpc("enqueue_rewrite", { episode_id: first.id });
     expect(refused.data).toBeNull();
     expect(refused.error?.message ?? "").toContain("episode_not_found");
 
-    const catalog = await member
-      .from("model_catalog")
-      .select("credit_price, latest_amount_usd")
-      .eq("modality", "chat")
-      .eq("tier", "draft");
-    if (catalog.error) throw new Error(catalog.error.message);
-    const drafts = (catalog.data ?? []) as CatalogPriceRow[];
-    if (drafts.length === 1 && quotableDraft(drafts[0])) {
-      throw new Error("model_catalog already has one quotable chat draft row; enqueue was not called");
-    }
-
-    const route = await member
-      .from("task_routes")
-      .select("model_id")
-      .eq("stage", "rewrite")
-      .eq("tier", "draft")
+    const queued = await member
+      .from("jobs")
+      .select("id, stage, status, model_id")
+      .eq("id", jobId)
       .maybeSingle();
-    if (route.error) throw new Error(route.error.message);
-    if (route.data) {
-      throw new Error("a rewrite draft route is assigned; enqueue was not called");
-    }
+    expect(queued.error).toBeNull();
+    const queuedJob = queued.data as { stage: string; status: string; model_id: string };
+    expect(queuedJob.stage).toBe("rewrite");
+    expect(queuedJob.status).toBe("queued");
+    expect(queuedJob.model_id).toBe("grok-4.7");
 
-    const quoted = await member.rpc("enqueue_rewrite", { episode_id: first.id });
-    expect(quoted.data).toBeNull();
-    expect(quoted.error?.message ?? "").toContain("beats_not_accepted");
-
-    expect(await countExact(member, "jobs", { episode_id: first.id })).toBe(jobsBefore);
+    expect(await countExact(member, "jobs", { episode_id: first.id })).toBe(jobsBefore + 1);
     expect(
       await countExact(member, "ledger_entries", {
         organization_id: first.organization_id,
@@ -263,18 +222,10 @@ test.skipIf(missing.length > 0)(
       }),
     ).toBe(debitsBefore);
 
-    const openJobs = await member
-      .from("jobs")
-      .select("id")
-      .eq("episode_id", first.id)
-      .in("status", ["queued", "running"]);
-    expect(openJobs.error).toBeNull();
-    expect(openJobs.data ?? []).toEqual([]);
-
     const episode = await member.from("episodes").select(episodeColumns).eq("id", first.id).maybeSingle();
     expect(episode.error).toBeNull();
     const stored = episode.data as EpisodeRow;
-    expect(stored.raw_text).toBe(novel);
+    expect(stored.raw_text).toBe("");
     expect(stored.script).toBe("");
     expect(stored.script_locked_at).toBeNull();
     } finally {

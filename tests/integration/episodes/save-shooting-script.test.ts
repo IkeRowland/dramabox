@@ -38,11 +38,6 @@ type JobRow = {
   output_path: string | null;
 };
 
-type CatalogPriceRow = {
-  credit_price: unknown;
-  latest_amount_usd: unknown;
-};
-
 const episodeColumns =
   "id, season_id, organization_id, position, title, resolution, raw_text, script, script_locked_at, status";
 
@@ -169,15 +164,6 @@ function finitePrice(value: unknown): number | null {
     if (Number.isFinite(parsed)) return parsed;
   }
   return null;
-}
-
-function quotableDraft(row: CatalogPriceRow): boolean {
-  const price = finitePrice(row.credit_price);
-  if (price === null || price <= 0) return false;
-  if (row.latest_amount_usd === null) return true;
-  const latest = finitePrice(row.latest_amount_usd);
-  if (latest === null) return false;
-  return price > latest;
 }
 
 test.skipIf(missing.length > 0)(
@@ -334,35 +320,13 @@ test.skipIf(missing.length > 0)(
     expect(afterApplyJobs[0]?.status).toBe("succeeded");
     expect(afterApplyJobs[0]?.output_path).toBeNull();
 
-    const catalog = await member
-      .from("model_catalog")
-      .select("credit_price, latest_amount_usd")
-      .eq("modality", "chat")
-      .eq("tier", "draft");
-    if (catalog.error) throw new Error(catalog.error.message);
-    const drafts = (catalog.data ?? []) as CatalogPriceRow[];
-    if (drafts.length === 1 && quotableDraft(drafts[0])) {
-      throw new Error("model_catalog already has one quotable chat draft row; enqueue was not called");
-    }
-
-    const route = await member
-      .from("task_routes")
-      .select("model_id")
-      .eq("stage", "rewrite")
-      .eq("tier", "draft")
-      .maybeSingle();
-    if (route.error) throw new Error(route.error.message);
-    if (route.data) {
-      throw new Error("a rewrite draft route is assigned; enqueue was not called");
-    }
-
     const quoted = await member.rpc("enqueue_rewrite", { episode_id: first.id });
-    expect(quoted.data).toBeNull();
-    expect(quoted.error?.message ?? "").toContain("beats_not_accepted");
+    expect(quoted.error).toBeNull();
+    expect(typeof quoted.data).toBe("string");
 
     const afterQuote = await rewriteJobs(member, first.id);
-    expect(afterQuote).toHaveLength(1);
-    expect(afterQuote[0]?.status).toBe("succeeded");
+    expect(afterQuote).toHaveLength(2);
+    expect(afterQuote.some((job) => job.id === quoted.data && job.status === "queued")).toBe(true);
     expect(
       await countExact(member, "ledger_entries", {
         organization_id: first.organization_id,
@@ -370,13 +334,8 @@ test.skipIf(missing.length > 0)(
       }),
     ).toBe(debitsBefore);
 
-    const openJobs = await member
-      .from("jobs")
-      .select("id")
-      .eq("episode_id", first.id)
-      .in("status", ["queued", "running"]);
-    expect(openJobs.error).toBeNull();
-    expect(openJobs.data ?? []).toEqual([]);
+    const afterEnqueue = await readEpisode(member, first.id);
+    expect(afterEnqueue.script).toBe(shootingScript);
 
     const otherSave = await other.rpc("save_episode_script", {
       episode_id: first.id,
@@ -406,8 +365,9 @@ test.skipIf(missing.length > 0)(
     expect(unchanged.raw_text).toBe(rawParagraph);
     expect(unchanged.script_locked_at).toBeNull();
     const unchangedJobs = await rewriteJobs(member, first.id);
-    expect(unchangedJobs).toHaveLength(1);
-    expect(unchangedJobs[0]?.status).toBe("succeeded");
+    expect(unchangedJobs).toHaveLength(2);
+    expect(unchangedJobs.some((job) => job.id === jobId && job.status === "succeeded")).toBe(true);
+    expect(unchangedJobs.some((job) => job.id === quoted.data && job.status === "queued")).toBe(true);
     } finally {
       if (styleId !== "") {
         const retired = await owner.rpc("retire_visual_style", { style_id: styleId });

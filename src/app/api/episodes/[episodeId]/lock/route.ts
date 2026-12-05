@@ -5,7 +5,12 @@ import {
   publicAccessCode,
   requireMember,
 } from "../../../../../lib/auth/require-member";
-import { mapLockRpcError, parseLockBody } from "../../../../../lib/script/lock-script";
+import {
+  mapLockRpcError,
+  missingSceneHeadingMessage,
+  parseLockBody,
+  scriptHasSceneHeading,
+} from "../../../../../lib/script/lock-script";
 import { parseEpisodeId } from "../../../../../lib/script/save-raw";
 import { createClient } from "../../../../../lib/supabase/server";
 
@@ -86,7 +91,7 @@ export async function POST(
   const supabase = await createClient();
   const loaded = await supabase
     .from("episodes")
-    .select("id, organization_id")
+    .select("id, organization_id, script")
     .eq("id", episodeId)
     .maybeSingle();
 
@@ -94,9 +99,16 @@ export async function POST(
     return apiError(404, "forbidden", "That episode could not be found.");
   }
 
-  const row = loaded.data as { id: string; organization_id: string };
+  const row = loaded.data as { id: string; organization_id: string; script: unknown };
   if (row.id !== episodeId || row.organization_id !== member.organizationId) {
     return apiError(404, "forbidden", "That episode could not be found.");
+  }
+
+  if (parsed.action === "lock") {
+    const script = typeof row.script === "string" ? row.script : "";
+    if (script.trim() !== "" && !scriptHasSceneHeading(script)) {
+      return apiError(409, "validation", missingSceneHeadingMessage);
+    }
   }
 
   const saved =

@@ -36,41 +36,35 @@ const done: FrameEpisode = {
   status: "done",
 };
 
-test("the rail lists the three groups and five stages in order", () => {
+test("the rail lists the three groups and four stages in order", () => {
   const rows = railRows("ep-1", "/script", empty);
   expect(rows.map((row) => row.label)).toEqual([
-    "Raw content",
-    "AI rewrite",
+    "Script",
     "Asset production",
     "Video production",
     "Merge and export",
   ]);
   expect(railGroups(rows).map((group) => group.label)).toEqual(["Script", "Production", "Export"]);
   expect(rows.map((row) => row.href)).toEqual([
-    "/episodes/ep-1/raw",
     "/episodes/ep-1/script",
     "/episodes/ep-1/assets",
     "/episodes/ep-1/shots",
     "/episodes/ep-1/merge",
   ]);
+  expect(rows.map((row) => row.label)).not.toContain("Raw content");
+  expect(rows.map((row) => row.label)).not.toContain("AI rewrite");
 });
 
-test("an empty draft marks raw as current and the later rows as blocked", () => {
+test("an empty draft marks script as current and the later rows as blocked", () => {
   const rows = railRows("ep-1", "/merge", empty);
-  expect(rows.map((row) => row.marker)).toEqual([
-    "current",
-    "blocked",
-    "blocked",
-    "blocked",
-    "blocked",
-  ]);
+  expect(rows.map((row) => row.marker)).toEqual(["current", "blocked", "blocked", "blocked"]);
   expect(rows.find((row) => row.id === "merge")).toMatchObject({
     open: true,
     marker: "blocked",
     href: "/episodes/ep-1/merge",
   });
   expect(isStageBlocked("merge", empty)).toBe(true);
-  expect(currentStageId(empty)).toBe("raw");
+  expect(currentStageId(empty)).toBe("script");
   expect(progressSegments("/merge", empty).map((segment) => [segment.label, segment.state])).toEqual([
     ["Script", "current"],
     ["Asset production", "empty"],
@@ -91,29 +85,18 @@ test("a drafted episode keeps asset production blocked until the script is locke
   );
 });
 
-test("raw text completes raw content and makes AI rewrite current", () => {
+test("raw text does not complete the script, and the script row stays current", () => {
   const rows = railRows("ep-1", "/script", drafted);
-  expect(rows.map((row) => row.marker)).toEqual([
-    "complete",
-    "current",
-    "blocked",
-    "blocked",
-    "blocked",
-  ]);
-  expect(stageLine("/script")).toBe("Stage · AI rewrite");
+  expect(rows.map((row) => row.marker)).toEqual(["current", "blocked", "blocked", "blocked"]);
+  expect(stageLine("/script")).toBe("Stage · Script");
+  expect(stageLine("/raw")).toBe("Stage · Script");
   expect(phaseLabel("/script")).toBe("Script");
   expect(progressSegments("/script", drafted)[0]).toMatchObject({ label: "Script", state: "current" });
 });
 
 test("a locked script fills the script step and moves current to asset production", () => {
   const rows = railRows("ep-1", "/assets", locked);
-  expect(rows.map((row) => row.marker)).toEqual([
-    "complete",
-    "complete",
-    "current",
-    "blocked",
-    "blocked",
-  ]);
+  expect(rows.map((row) => row.marker)).toEqual(["complete", "current", "blocked", "blocked"]);
   expect(progressSegments("/assets", locked).map((segment) => segment.state)).toEqual([
     "filled",
     "current",
@@ -136,9 +119,10 @@ test("a done episode marks every stage complete and brightens the open step", ()
   ]);
 });
 
-test("blank raw text still blocks rewrite", () => {
+test("blank raw text still leaves the script row open", () => {
   const blank: FrameEpisode = { rawText: "   ", scriptLockedAt: null, status: "draft" };
-  expect(railRows("ep-1", "/raw", blank).find((row) => row.id === "script")?.marker).toBe("blocked");
+  expect(railRows("ep-1", "/raw", blank).find((row) => row.id === "script")?.marker).toBe("current");
+  expect(isStageBlocked("script", blank)).toBe(false);
 });
 
 test("the episode pill shows the position and the count", () => {

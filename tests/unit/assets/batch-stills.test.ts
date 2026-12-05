@@ -177,9 +177,10 @@ test("only a locked asset with a stored prompt and no approved still can start",
       ] as LinkedAsset[],
     }),
   );
-  expect(buttonWith(locked, "Batch characters")).not.toContain('aria-disabled="true"');
-  expect(buttonWith(locked, "Batch scenes")).not.toContain('aria-disabled="true"');
-  expect(buttonWith(locked, "Batch props")).toContain('aria-disabled="true"');
+  expect(buttonWith(locked, "Build all assets")).not.toContain('aria-disabled="true"');
+  expect(buttonWith(locked, "Re-build all assets")).not.toContain('aria-disabled="true"');
+  expect(locked).not.toContain("Batch characters");
+  expect(locked).not.toContain("Re-extract characters");
   expect(locked).not.toContain(batchBillLine);
 
   const closed = renderToStaticMarkup(
@@ -190,9 +191,9 @@ test("only a locked asset with a stored prompt and no approved still can start",
       assets: [{ ...readyCharacter, facts: { role: "protagonist" }, files: [] }] as LinkedAsset[],
     }),
   );
-  expect(buttonWith(closed, "Batch characters")).toContain('aria-disabled="true"');
-  expect(buttonWith(closed, "Batch scenes")).toContain('aria-disabled="true"');
-  expect(buttonWith(closed, "Batch props")).toContain('aria-disabled="true"');
+  expect(buttonWith(closed, "Build all assets")).toContain('aria-disabled="true"');
+  expect(buttonWith(closed, "Re-build all assets")).toContain('aria-disabled="true"');
+  expect(closed).not.toContain("Batch characters");
 
   const videos = renderToStaticMarkup(createElement(VideoProduction, { aspectRatio: "16:9", resolution: "720p" }));
   expect(buttonWith(videos, "Batch videos")).toContain('aria-disabled="true"');
@@ -209,9 +210,10 @@ test("the batch reuses one generate at a time and does not call xAI from the pla
     expect(source).not.toContain("enqueue");
   }
   expect(planner).not.toContain("fetch(");
-  expect(surface).toContain("/api/assets/${id}/generate");
+  expect(surface).toContain("/api/assets/${asset.id}/generate");
   expect(surface).toContain("confirm: true");
   expect(surface).not.toContain("/api/assets/batch");
+  expect(surface).not.toContain("Batch characters");
   expect(page).toContain("aspect_ratio");
   expect(page).not.toContain(".update(");
 });
