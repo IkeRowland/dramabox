@@ -196,6 +196,8 @@ export function studioGrokBalanceLabel(amount: number): string {
   return `Grok Bal: ${formatGrokUsd(amount)}`;
 }
 
+export const grokBalancePollMs = 15_000;
+
 export function readRemainingUsd(payload: unknown): number | null {
   if (!isRecord(payload) || !Object.hasOwn(payload, "remaining_balance")) return null;
   return finiteUsd(payload.remaining_balance);
@@ -276,15 +278,17 @@ export async function readGrokAccountBalance(
 ): Promise<{ ok: true; usd: number } | { ok: false }> {
   const keyInfo = await readJson(inferenceSecret, XAI_API_KEY_URL, fetchImpl);
   if (keyInfo === null) return { ok: false };
+  if (managementSecret) {
+    const teamId = readTeamId(keyInfo);
+    if (teamId) {
+      const prepaid = await readJson(managementSecret, prepaidBalanceUrl(teamId), fetchImpl);
+      const usd = prepaid === null ? null : readPrepaidUsd(prepaid);
+      if (usd !== null) return { ok: true, usd };
+    }
+  }
   const direct = readRemainingUsd(keyInfo);
   if (direct !== null) return { ok: true, usd: direct };
-  if (!managementSecret) return { ok: false };
-  const teamId = readTeamId(keyInfo);
-  if (!teamId) return { ok: false };
-  const prepaid = await readJson(managementSecret, prepaidBalanceUrl(teamId), fetchImpl);
-  if (prepaid === null) return { ok: false };
-  const usd = readPrepaidUsd(prepaid);
-  return usd === null ? { ok: false } : { ok: true, usd };
+  return { ok: false };
 }
 
 export async function openOrganizationGrokManagementKey(

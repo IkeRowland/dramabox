@@ -7,8 +7,8 @@ import {
   studioGrokKeyLabel,
   type StudioPlanLabel,
 } from "../../lib/jobs/generation-gate";
-import { studioGrokBalanceLabel } from "../../lib/organizations/grok-key";
 import type { StudioModelNames } from "../../lib/models/rules";
+import { GrokBalanceLabel } from "./GrokBalanceLabel";
 import { ModelPill } from "./ModelPill";
 import { ReloadEpisodeButton } from "./ReloadEpisodeButton";
 import { TasksDrawer } from "./TasksDrawer";
@@ -43,11 +43,7 @@ export function StudioTopBar({
   grokKeySaved: boolean;
   grokBalanceUsd: number | null;
 }) {
-  const keyLabel = grokKeySaved
-    ? grokBalanceUsd === null
-      ? "Grok Bal: —"
-      : studioGrokBalanceLabel(grokBalanceUsd)
-    : studioGrokKeyLabel(false);
+  const keyLabel = studioGrokKeyLabel(false);
   return (
     <header className="flex h-14 w-full min-w-0 shrink-0 items-center gap-3 overflow-hidden border-b border-border px-4">
       <div className="flex min-w-0 shrink items-center gap-3 overflow-hidden">
@@ -92,9 +88,7 @@ export function StudioTopBar({
           </span>
         )}
         {grokKeySaved ? (
-          <span className="shrink-0 rounded-pill bg-raised-3 px-2.5 py-1 text-xs font-medium text-text">
-            {keyLabel}
-          </span>
+          <GrokBalanceLabel initialUsd={grokBalanceUsd} variant="studio" />
         ) : (
           <Link
             href={grokKeySettingsHref}

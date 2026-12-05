@@ -81,6 +81,14 @@ test("the shell reads the subscription and the Grok key suffix", () => {
   expect(key).toContain("secret_suffix");
   expect(barSource).not.toMatch(/credit/i);
   expect(barSource).not.toContain("apiKey");
+  const live = readFileSync("src/components/studio/GrokBalanceLabel.tsx", "utf8");
+  const route = readFileSync("src/app/api/grok/balance/route.ts", "utf8");
+  expect(live).toContain("/api/grok/balance");
+  expect(live).toContain("grokBalancePollMs");
+  expect(live).toContain("no-store");
+  expect(route).toContain("readOrganizationGrokBalance");
+  expect(route).toContain("no-store");
+  expect(route).not.toContain("secret");
 });
 
 test("project, script, and asset pages render without a Grok key and do not call xAI", () => {

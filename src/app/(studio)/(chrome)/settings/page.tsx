@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
+import { GrokBalanceLabel } from "../../../../components/studio/GrokBalanceLabel";
 import { PlanSection } from "../../../../components/settings/PlanSection";
 import { SettingsCard, SettingsChrome } from "../../../../components/settings/SettingsChrome";
 import { readBillingSettings, readOpenPlanGrant, readOwnSubscription } from "../../../../lib/billing/store";
@@ -8,7 +9,6 @@ import type { PromptPack } from "../../../../lib/domain/prompt-pack";
 import type { MemberRole, ThemeChoice } from "../../../../lib/domain/organization";
 import type { VisualStyle } from "../../../../lib/domain/project";
 import {
-  grokApiBalanceLabel,
   grokBalanceUnavailable,
   readOrganizationGrokBalance,
   readOrganizationGrokKeyStatus,
@@ -466,7 +466,7 @@ async function SettingsContent({
         ) : grokStatus.saved ? (
           <div className="flex flex-col gap-4">
             {grokBalance?.ok ? (
-              <p className="text-sm text-text">{grokApiBalanceLabel(grokBalance.usd)}</p>
+              <GrokBalanceLabel initialUsd={grokBalance.usd} variant="settings" />
             ) : grokStatus.managementSaved ? (
               <p role="alert" className="text-sm text-text">
                 {grokBalanceUnavailable}

@@ -73,6 +73,33 @@ test("a generation key alone does not call billing", async () => {
   expect(urls).toEqual([XAI_API_KEY_URL]);
 });
 
+test("a management key prefers the prepaid total over a key balance", async () => {
+  const urls: string[] = [];
+  const balance = await readGrokAccountBalance(
+    inferenceSecret,
+    managementSecret,
+    (async (url) => {
+      urls.push(String(url));
+      if (String(url) === XAI_API_KEY_URL) {
+        return Response.json({ remaining_balance: 99, team_id: teamId });
+      }
+      return Response.json({ total: { val: "-405" } });
+    }) as typeof fetch,
+  );
+
+  expect(balance).toEqual({ ok: true, usd: 4.05 });
+  expect(urls[1]).toBe(prepaidBalanceUrl(teamId));
+});
+
+test("a failed prepaid read falls back to the key balance", async () => {
+  const balance = await readGrokAccountBalance(inferenceSecret, managementSecret, (async (url) => {
+    if (String(url) === XAI_API_KEY_URL) return Response.json({ remaining_balance: 6, team_id: teamId });
+    return new Response("no", { status: 401 });
+  }) as typeof fetch);
+
+  expect(balance).toEqual({ ok: true, usd: 6 });
+});
+
 test("a rejected billing read returns no amount", async () => {
   const balance = await readGrokAccountBalance(inferenceSecret, managementSecret, (async (url) => {
     if (String(url) === XAI_API_KEY_URL) return Response.json({ team_id: teamId });
