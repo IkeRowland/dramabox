@@ -7,9 +7,14 @@ import type { BannedWord } from "../../../../lib/domain/banned-word";
 import type { PromptPack } from "../../../../lib/domain/prompt-pack";
 import type { MemberRole, ThemeChoice } from "../../../../lib/domain/organization";
 import type { VisualStyle } from "../../../../lib/domain/project";
-import { readOrganizationGrokKeyStatus } from "../../../../lib/organizations/grok-key";
+import {
+  grokApiBalanceLabel,
+  grokBalanceUnavailable,
+  readOrganizationGrokBalance,
+  readOrganizationGrokKeyStatus,
+} from "../../../../lib/organizations/grok-key";
 import { stylePictureSrc, type StyleRole } from "../../../../lib/projects/launcher";
-import { maskedSuffix } from "../../../../lib/providers/credentials";
+import { favoritesForOrganization } from "../../../../lib/assets/favorites";
 import { settingsSection } from "../../../../lib/settings/chrome";
 import { isThemeChoice } from "../../../../lib/settings/theme";
 import {
@@ -28,7 +33,7 @@ import { InviteMemberForm } from "./invite-member-form";
 import { RemoveBannedWordForm } from "./remove-banned-word-form";
 import { RemoveMemberForm } from "./remove-member-form";
 import { VisualStyleCard } from "./visual-style-card";
-import { GrokKeyForm } from "./grok-key-form";
+import { GrokKeyForm, RemoveGrokKeyButton } from "./grok-key-form";
 import { ThemeForm } from "./theme-form";
 
 type ListedMember = {
@@ -196,7 +201,7 @@ async function SettingsContent({
     );
   }
 
-  const [listed, stylesResult, wordsResult, packsResult, referencesResult, jobsResult] =
+  const [listed, stylesResult, wordsResult, packsResult, referencesResult, jobsResult, favoritesResult] =
     await Promise.all([
     supabase.rpc("list_members"),
     supabase
@@ -226,6 +231,11 @@ async function SettingsContent({
       .eq("organization_id", membership.organization_id)
       .eq("stage", "style")
       .in("status", ["queued", "running", "recoverable"]),
+    supabase
+      .from("favorites")
+      .select("organization_id, prompt_pack_id")
+      .eq("organization_id", membership.organization_id)
+      .not("prompt_pack_id", "is", null),
   ]);
   const rows = (listed.data ?? []) as Array<{
     user_id: string;
@@ -303,6 +313,19 @@ async function SettingsContent({
     name: string;
     body: string;
   }>;
+  const favoritePackIds = new Set(
+    favoritesResult.error
+      ? []
+      : favoritesForOrganization(
+          ((favoritesResult.data ?? []) as Array<{ organization_id?: unknown; prompt_pack_id?: unknown }>).flatMap(
+            (row) => {
+              if (typeof row.organization_id !== "string" || typeof row.prompt_pack_id !== "string") return [];
+              return [{ organizationId: row.organization_id, promptPackId: row.prompt_pack_id }];
+            },
+          ),
+          membership.organization_id,
+        ).map((row) => row.promptPackId),
+  );
   const promptPacks: PromptPack[] = packRows.flatMap((row) => {
     if (typeof row.id !== "string" || typeof row.name !== "string") return [];
     if (typeof row.body !== "string") return [];
@@ -368,6 +391,10 @@ async function SettingsContent({
     planLoadFailed = true;
   }
   const grokStatus = await readOrganizationGrokKeyStatus(membership.organization_id);
+  const grokBalance =
+    grokStatus.ok && grokStatus.saved
+      ? await readOrganizationGrokBalance(membership.organization_id)
+      : null;
   const membersSection = settingsSection("members");
   const planSection = settingsSection("plan");
   const generalSection = settingsSection("general");
@@ -432,14 +459,22 @@ async function SettingsContent({
       </SettingsCard>
 
       <SettingsCard id="grok-key" title="Grok key" description="One key for this organization. Generation uses this key.">
-        {grokStatus.ok ? (
-          <p className="text-sm text-text">{maskedSuffix(grokStatus.suffix)}</p>
-        ) : (
+        {!grokStatus.ok ? (
           <p role="alert" className="text-sm text-text">
             The Grok key could not be loaded.
           </p>
-        )}
-        {isOwner ? (
+        ) : grokStatus.saved ? (
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-text">
+              {grokBalance?.ok ? grokApiBalanceLabel(grokBalance.usd) : grokBalanceUnavailable}
+            </p>
+            {isOwner ? (
+              <RemoveGrokKeyButton />
+            ) : (
+              <p className="text-sm text-text-muted">Only the owner can change the Grok key.</p>
+            )}
+          </div>
+        ) : isOwner ? (
           <GrokKeyForm />
         ) : (
           <p className="text-sm text-text-muted">Only the owner can change the Grok key.</p>
@@ -556,16 +591,22 @@ async function SettingsContent({
                   <p className="text-sm font-medium text-text">{entry.name}</p>
                   <p className="text-sm text-text">{entry.body}</p>
                 </div>
-                {isOwner ? (
-                  <div className="flex flex-col gap-3">
-                    <EditPromptPackForm packId={entry.id} name={entry.name} body={entry.body} />
+                <div className="flex flex-col gap-3">
+                  <EditPromptPackForm
+                    packId={entry.id}
+                    name={entry.name}
+                    body={entry.body}
+                    favorite={favoritePackIds.has(entry.id)}
+                    canEdit={isOwner}
+                  />
+                  {isOwner ? (
                     <DeletePromptPackForm
                       packId={entry.id}
                       name={entry.name}
                       actionLabel="Delete"
                     />
-                  </div>
-                ) : null}
+                  ) : null}
+                </div>
               </li>
             ))}
           </ul>

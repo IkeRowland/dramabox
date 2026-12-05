@@ -13,6 +13,7 @@ import {
   mapSaveFactRpcError,
   parseFactBody,
 } from "../../../../../lib/facts/save-fact";
+import { markCoveredSceneStills } from "../../../../../lib/assets/mark-covered-scenes";
 import { sortFacts } from "../../../../../lib/facts/rewrite-prompt";
 import { parseEpisodeId } from "../../../../../lib/script/save-raw";
 import { createClient } from "../../../../../lib/supabase/server";
@@ -179,6 +180,8 @@ export async function PUT(
     return apiError(400, "validation", factValidationMessage);
   }
 
+  await markCoveredSceneStills(opened.supabase, opened.organizationId, opened.episodeId, fact);
   revalidatePath(`/episodes/${opened.episodeId}/script`);
+  revalidatePath(`/episodes/${opened.episodeId}/assets`);
   return Response.json({ fact });
 }

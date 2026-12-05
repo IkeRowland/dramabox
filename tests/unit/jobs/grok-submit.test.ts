@@ -207,7 +207,7 @@ test("the Grok path does not read the catalog or debit credits", () => {
     "src/lib/jobs/grok-context.ts",
   ];
   for (const file of files) {
-    const source = readFileSync(file, "utf8");
+    const source = readFileSync(file, "utf8").replaceAll("amount_usd: null", "");
     expect(source).not.toContain("ledger_hold");
     expect(source).not.toContain("task_routes");
     expect(source).not.toContain("model_catalog");
@@ -215,6 +215,7 @@ test("the Grok path does not read the catalog or debit credits", () => {
     expect(source).not.toContain("amount_usd");
     expect(source).not.toContain("credit_charge");
   }
+  expect(readFileSync("src/lib/jobs/grok-context.ts", "utf8")).toContain("amount_usd: null");
   const text = readFileSync("src/lib/grok/client.ts", "utf8");
   expect(text).toContain("https://api.x.ai/v1");
   expect(text).toContain("export function grokText");

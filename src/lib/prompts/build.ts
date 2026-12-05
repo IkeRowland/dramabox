@@ -1,8 +1,9 @@
 import type { Fact } from "../domain/fact";
 import type { AspectRatio } from "../domain/project";
 import type { LineDelivery } from "../domain/shot";
+import { firstWardrobeScene, sheetWardrobe, stillPromptFacts } from "../assets/scene-state";
 import { sortFacts } from "../facts/rewrite-prompt";
-import { coveringFactInstruction, factLine, spanCoversScene } from "../facts/span";
+import { coveringFactInstruction, factLine, sceneNumberPattern, spanCoversScene } from "../facts/span";
 import type { AppliedFakeRewrite, FakeMuapiResult } from "../jobs/muapi-result";
 import { scriptWithoutOmittedScenes } from "../script/revisions";
 
@@ -112,10 +113,15 @@ function otherCast(asset: StillPromptAsset): string[] {
 
 function wardrobeLines(asset: StillPromptAsset): string[] {
   const own = trimmed(asset.name);
-  const matched = (asset.seasonFacts ?? []).filter(
-    (fact) => fact.kind === "wardrobe" && fact.subject === own && spanCoversScene(fact, asset.sceneNumber),
-  );
-  return sortFacts(matched).map((fact) => factLine(fact));
+  const facts = asset.seasonFacts ?? [];
+  const scene = typeof asset.sceneNumber === "string" ? asset.sceneNumber.trim() : "";
+  if (sceneNumberPattern.test(scene)) {
+    const matched = facts.filter(
+      (fact) => fact.kind === "wardrobe" && fact.subject === own && spanCoversScene(fact, scene),
+    );
+    return sortFacts(matched).map((fact) => factLine(fact));
+  }
+  return sheetWardrobe(facts, own, firstWardrobeScene(facts, own)).wardrobe.map((fact) => factLine(fact));
 }
 
 export function buildAssetPrompt(asset: StillPromptAsset): string {
@@ -132,6 +138,13 @@ export function buildAssetPrompt(asset: StillPromptAsset): string {
         : propFields(asset);
   if (fields.length > 0) {
     text += `\n\n${fields.join("\n")}`;
+  }
+  if (asset.kind === "scene") {
+    const covering = stillPromptFacts(asset.seasonFacts ?? [], asset.sceneNumber ?? "");
+    if (covering.length > 0) {
+      text += `\n\nStill true, do not contradict:\n${covering.map((fact) => factLine(fact)).join("\n")}\n${coveringFactInstruction}`;
+    }
+    return text;
   }
   if (asset.kind !== "character") return text;
   const cast = otherCast(asset);

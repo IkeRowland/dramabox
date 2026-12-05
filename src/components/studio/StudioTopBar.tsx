@@ -7,6 +7,7 @@ import {
   studioGrokKeyLabel,
   type StudioPlanLabel,
 } from "../../lib/jobs/generation-gate";
+import { studioGrokBalanceLabel } from "../../lib/organizations/grok-key";
 import type { StudioModelNames } from "../../lib/models/rules";
 import { ModelPill } from "./ModelPill";
 import { ReloadEpisodeButton } from "./ReloadEpisodeButton";
@@ -26,6 +27,7 @@ export function StudioTopBar({
   models,
   planLabel,
   grokKeySaved,
+  grokBalanceUsd,
 }: {
   projectId: string;
   episodeId: string;
@@ -39,8 +41,13 @@ export function StudioTopBar({
   models: StudioModelNames;
   planLabel: StudioPlanLabel;
   grokKeySaved: boolean;
+  grokBalanceUsd: number | null;
 }) {
-  const keyLabel = studioGrokKeyLabel(grokKeySaved);
+  const keyLabel = grokKeySaved
+    ? grokBalanceUsd === null
+      ? "Grok Bal: —"
+      : studioGrokBalanceLabel(grokBalanceUsd)
+    : studioGrokKeyLabel(false);
   return (
     <header className="flex h-14 w-full min-w-0 shrink-0 items-center gap-3 overflow-hidden border-b border-border px-4">
       <div className="flex min-w-0 shrink items-center gap-3 overflow-hidden">

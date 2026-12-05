@@ -21,6 +21,7 @@ import {
   type LauncherSort,
   type StylePreset,
 } from "../../lib/projects/launcher";
+import type { FavoriteChoice } from "../../lib/assets/favorites";
 import { PrimaryButton } from "../ui/PrimaryButton";
 import { SecondaryButton } from "../ui/SecondaryButton";
 import { NewProjectDialog } from "./NewProjectDialog";
@@ -31,11 +32,13 @@ import { TrashMenus, TrashNotice, useCollectionTrash } from "./TrashMenus";
 export function ProjectLauncher({
   projects,
   styles,
+  favorites,
   visualStyleCount,
   dialogRequested,
 }: {
   projects: LauncherProject[];
   styles: StylePreset[];
+  favorites: FavoriteChoice[];
   visualStyleCount: number | null;
   dialogRequested: boolean;
 }) {
@@ -203,7 +206,7 @@ export function ProjectLauncher({
         )}
       </div>
 
-      <NewProjectDialog open={open} styles={styles} onClose={closeDialog} />
+      <NewProjectDialog open={open} styles={styles} favorites={favorites} onClose={closeDialog} />
     </div>
   );
 }

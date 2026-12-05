@@ -5,7 +5,6 @@ import { expect, test, vi } from "vitest";
 import { AssetProduction } from "../../../src/components/assets/AssetProduction";
 import { stageBlocks } from "../../../src/components/studio/stage-blocks";
 import {
-  addAssetLabel,
   assetActionDisabledSuffix,
   assetGroups,
   assetTitle,
@@ -27,6 +26,23 @@ vi.mock("next/navigation", () => ({
       return undefined;
     },
   }),
+}));
+
+vi.mock("../../../src/app/(studio)/episodes/[episodeId]/assets/library-actions", () => ({
+  saveLibraryAsset: async () => ({ error: null }),
+  saveAssetPrompt: async () => ({ error: null }),
+}));
+
+vi.mock("../../../src/app/(studio)/episodes/[episodeId]/assets/sheet-actions", () => ({
+  uploadCharacterImage: async () => ({ error: null }),
+  approveCharacterSheet: async () => ({ error: null }),
+}));
+
+vi.mock("../../../src/app/(studio)/(chrome)/projects/trash-actions", () => ({
+  trashAssets: async () => ({ error: null }),
+  restoreAssets: async () => ({ error: null }),
+  deleteTrashedAssets: async () => ({ error: null }),
+  emptyAssetTrash: async () => ({ error: null }),
 }));
 
 function buttons(html: string): string[] {
@@ -78,7 +94,7 @@ test("empty asset production keeps the toolbar, three dashed cards, and the link
     expect(html).toContain(action.label);
     expect(html).toContain(assetActionDisabledSuffix);
   }
-  expect(html).toContain(addAssetLabel);
+  expect(buttons(html).some((button) => button.includes(">Add"))).toBe(false);
   expect(html).toContain(generateAssetLabel);
   expect(html).toContain(uploadAssetLabel);
   expect(html).toContain(cardActionDisabledSuffix);
@@ -123,9 +139,9 @@ test("a locked asset list shows the linked character and keeps generate closed",
   expect(buttonWith(html, "Re-extract scenes")).not.toContain('aria-disabled="true"');
   expect(buttonWith(html, "Re-extract props")).not.toContain('aria-disabled="true"');
   expect(buttonWith(html, "Batch characters")).toContain('aria-disabled="true"');
-  expect(buttonWith(html, "Add")).toContain('aria-disabled="true"');
+  expect(buttonWith(html, "Add")).not.toContain('aria-disabled="true"');
   expect(buttonWith(html, generateAssetLabel)).toContain('aria-disabled="true"');
-  expect(buttonWith(html, uploadAssetLabel)).toContain('aria-disabled="true"');
+  expect(buttonWith(html, uploadAssetLabel)).not.toContain('aria-disabled="true"');
   expect(readyTotalText(1)).toBe("0/1 ready");
   expect(jobStageLabel("extract", "character")).toBe("Extract characters");
 });
@@ -168,8 +184,8 @@ test("a locked card shows the stored prompt and can build one still prompt", () 
   expect(html).toContain(buildPromptLabel);
   expect(html).not.toContain('data-open-blank="hair"');
   expect(buttonWith(html, buildPromptLabel)).not.toContain('aria-disabled="true"');
-  expect(buttonWith(html, generateAssetLabel)).toContain('aria-disabled="true"');
-  expect(buttonWith(html, uploadAssetLabel)).toContain('aria-disabled="true"');
+  expect(buttonWith(html, generateAssetLabel)).not.toContain('aria-disabled="true"');
+  expect(buttonWith(html, uploadAssetLabel)).not.toContain('aria-disabled="true"');
   expect(html).not.toContain("The script is not locked.");
   expect(jobStageLabel("prompt")).toBe("Still prompt");
 

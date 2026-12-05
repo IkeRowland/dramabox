@@ -12,7 +12,10 @@ import {
 import { studioPlanLabel, type StudioPlanLabel } from "../../lib/jobs/generation-gate";
 import { liveGenerationPausedMessage } from "../../lib/jobs/live-enqueue";
 import { readOpenPlanGrant, readOwnSubscription } from "../../lib/billing/store";
-import { readOrganizationGrokKeyStatus } from "../../lib/organizations/grok-key";
+import {
+  readOrganizationGrokBalance,
+  readOrganizationGrokKeyStatus,
+} from "../../lib/organizations/grok-key";
 import { studioModelNames, type StudioRouteName } from "../../lib/models/rules";
 import { createClient } from "../../lib/supabase/server";
 import { JobRefresh } from "./JobRefresh";
@@ -227,6 +230,8 @@ export async function StudioShell({
     readPlanLabel(episode.organizationId),
     readOrganizationGrokKeyStatus(episode.organizationId),
   ]);
+  const grokBalance =
+    grokKey.ok && grokKey.saved ? await readOrganizationGrokBalance(episode.organizationId) : null;
 
   const orderedJobRows = jobsRead.error
     ? null
@@ -272,6 +277,7 @@ export async function StudioShell({
         models={models}
         planLabel={planLabel}
         grokKeySaved={grokKey.ok && grokKey.saved}
+        grokBalanceUsd={grokBalance?.ok ? grokBalance.usd : null}
       />
       {livePaused ? (
         <p role="status" className="shrink-0 border-b border-border px-4 py-2 text-sm text-text">

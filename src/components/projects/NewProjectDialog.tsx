@@ -2,7 +2,9 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { copyFavorite } from "../../app/(studio)/(chrome)/projects/favorite-actions";
 import { api } from "../../lib/api";
+import type { FavoriteChoice } from "../../lib/assets/favorites";
 import type { AspectRatio } from "../../lib/domain/project";
 import {
   buildCreateProjectBody,
@@ -36,10 +38,12 @@ function messageFor(error: unknown): string {
 export function NewProjectDialog({
   open,
   styles,
+  favorites,
   onClose,
 }: {
   open: boolean;
   styles: StylePreset[];
+  favorites: FavoriteChoice[];
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -47,14 +51,22 @@ export function NewProjectDialog({
   const subtitleId = useId();
   const styleHelpId = useId();
   const aspectHelpId = useId();
+  const favoriteHelpId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const pendingRef = useRef(false);
   const [name, setName] = useState("");
   const [styleId, setStyleId] = useState(styles[0]?.id ?? "");
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>("16:9");
+  const [favoriteId, setFavoriteId] = useState("");
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setCreatedId(null);
+  }
 
   const selected = styles.find((style) => style.id === styleId) ?? styles[0] ?? null;
   const canSubmit = canCreateProject(name, selected) && !pending;
@@ -115,6 +127,16 @@ export function NewProjectDialog({
           }),
         ),
       });
+      if (favoriteId !== "") {
+        const copied = await copyFavorite({ projectId: created.id, favoriteId });
+        if (copied.error) {
+          pendingRef.current = false;
+          setCreatedId(created.id);
+          setMessage(`The project was created. ${copied.error}`);
+          setPending(false);
+          return;
+        }
+      }
       router.push(`/projects/${created.id}`);
     } catch (error) {
       pendingRef.current = false;
@@ -242,6 +264,29 @@ export function NewProjectDialog({
             </span>
           </label>
 
+          <label htmlFor="project-favorite" className="flex flex-col gap-2 text-sm font-medium text-text">
+            Favorite
+            <select
+              id="project-favorite"
+              name="favorite"
+              value={favoriteId}
+              onChange={(event) => setFavoriteId(event.target.value)}
+              aria-describedby={favoriteHelpId}
+              disabled={pending || createdId !== null}
+              className={controlClass}
+            >
+              <option value="">None</option>
+              {favorites.map((favorite) => (
+                <option key={favorite.id} value={favorite.id}>
+                  {favorite.label}
+                </option>
+              ))}
+            </select>
+            <span id={favoriteHelpId} className="text-xs font-normal text-text-muted">
+              Optional. A copy is added to this project. The original stays where it is.
+            </span>
+          </label>
+
           {message ? (
             <p role="alert" className="text-sm text-danger">
               {message}
@@ -252,10 +297,16 @@ export function NewProjectDialog({
             <SecondaryButton type="button" onClick={onClose} disabled={pending}>
               {launcherCopy.cancel}
             </SecondaryButton>
-            <PrimaryButton type="submit" disabled={!canSubmit}>
-              <PlusIcon />
-              {pending ? "Creating project…" : launcherCopy.create}
-            </PrimaryButton>
+            {createdId ? (
+              <PrimaryButton type="button" onClick={() => router.push(`/projects/${createdId}`)}>
+                Open project
+              </PrimaryButton>
+            ) : (
+              <PrimaryButton type="submit" disabled={!canSubmit}>
+                <PlusIcon />
+                {pending ? "Creating project…" : launcherCopy.create}
+              </PrimaryButton>
+            )}
           </div>
         </form>
       </div>

@@ -11,11 +11,21 @@ export type LinkedAsset = {
   name: string;
   facts: Record<string, string>;
   prompt: string;
+  promptStale?: boolean;
   speechNote?: string;
   speechSample?: string;
   placeId?: string | null;
   siteId?: string | null;
   side?: SceneSide | null;
+  sceneNumber?: string | null;
+  sheetApprovedAt?: string | null;
+  files?: readonly {
+    id: string;
+    role: "front" | "angle" | "still" | "voice_sample";
+    storagePath: string;
+    approved: boolean;
+  }[];
+  favorite?: boolean;
 };
 
 export type PlaceSummary = {
@@ -50,11 +60,41 @@ export const outsideChoice = "Outside";
 export const buildPromptLabel = "Build prompt";
 export const buildingPromptStatus = "Building the still prompt.";
 
-export function readyTotalText(linkedCount: number): string {
-  const count = Number.isFinite(linkedCount) && linkedCount > 0 ? Math.trunc(linkedCount) : 0;
-  if (count === 0) return readyTotalLabel;
-  return `0/${count} ready`;
+export function readyCharacterCount(
+  assets: readonly { kind: string; sheetApprovedAt?: string | null }[],
+): number {
+  return assets.filter(
+    (asset) => asset.kind === "character" && typeof asset.sheetApprovedAt === "string" && asset.sheetApprovedAt !== "",
+  ).length;
 }
+
+export function assetIsReady(asset: {
+  kind: string;
+  sheetApprovedAt?: string | null;
+  files?: readonly { role: string; approved: boolean }[];
+}): boolean {
+  if (asset.kind === "character") {
+    return typeof asset.sheetApprovedAt === "string" && asset.sheetApprovedAt !== "";
+  }
+  if (asset.kind === "scene" || asset.kind === "prop") {
+    return (asset.files ?? []).some((file) => file.role === "still" && file.approved);
+  }
+  return false;
+}
+
+export function readyLibraryCount(assets: readonly Parameters<typeof assetIsReady>[0][]): number {
+  return assets.filter(assetIsReady).length;
+}
+
+export function readyTotalText(linkedCount: number, readyCount = 0): string {
+  const count = Number.isFinite(linkedCount) && linkedCount > 0 ? Math.trunc(linkedCount) : 0;
+  const ready = Number.isFinite(readyCount) && readyCount > 0 ? Math.trunc(readyCount) : 0;
+  if (count === 0) return readyTotalLabel;
+  return `${Math.min(ready, count)}/${count} ready`;
+}
+
+export const generateSheetConfirm = "Generate with Grok Imagine Image 2.0. xAI bills your Grok account.";
+export const sheetRequiredCopy = "A sheet is required.";
 
 export function extractingStatus(kind: ExtractKind): string {
   if (kind === "character") return "Extracting characters.";
@@ -62,6 +102,7 @@ export function extractingStatus(kind: ExtractKind): string {
   return "Extracting props.";
 }
 export const emptyField = "—";
+export const outOfDatePrompt = "Out of date.";
 export const groupCountLabel = "0";
 export const addAssetLabel = "Add";
 export const generateAssetLabel = "Generate";

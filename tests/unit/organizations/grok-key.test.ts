@@ -162,7 +162,7 @@ test("the settings source does not contain api_key or x-api-key", () => {
   expect(source).toContain("Grok key");
   expect(source).toContain('type="password"');
   expect(source).toContain('"Save"');
-  expect(source).toContain('"Remove"');
+  expect(source).toContain('"Remove API Key"');
   expect(readFileSync(files[0], "utf8")).not.toContain("secret_ciphertext");
   expect(readFileSync(files[1], "utf8")).not.toContain("secret_ciphertext");
 

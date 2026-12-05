@@ -8,8 +8,12 @@ import {
 } from "../providers/credentials";
 
 export const XAI_MODELS_URL = "https://api.x.ai/v1/models";
+export const XAI_API_KEY_URL = "https://api.x.ai/v1/api-key";
 export const rejectedGrokKeyMessage = "The key was rejected.";
 export const uncheckedGrokKeyMessage = "The key could not be checked.";
+export const grokBalanceUnavailable = "The Grok balance could not be loaded.";
+
+const teamIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type OrganizationGrokKeyStatus =
   | { ok: true; saved: boolean; suffix: string | null; updatedAt: string | null }
@@ -122,4 +126,111 @@ export async function resolveJobCredential(organizationId: string): Promise<Reso
   const opened = await openOrganizationGrokKey(organizationId);
   if (!opened.ok) return opened;
   return { ok: true, secret: opened.secret, vendor: "xai" };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function finiteUsd(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+function integerCents(value: unknown): number | null {
+  if (typeof value === "number" && Number.isInteger(value)) return value;
+  if (typeof value === "string" && /^-?\d+$/.test(value)) return Number(value);
+  return null;
+}
+
+export function formatGrokUsd(amount: number): string {
+  const sign = amount < 0 ? "-" : "";
+  return `${sign}$${Math.abs(amount).toFixed(2)}`;
+}
+
+export function grokApiBalanceLabel(amount: number): string {
+  return `Grok API Balance: ${formatGrokUsd(amount)}`;
+}
+
+export function studioGrokBalanceLabel(amount: number): string {
+  return `Grok Bal: ${formatGrokUsd(amount)}`;
+}
+
+export function readRemainingUsd(payload: unknown): number | null {
+  if (!isRecord(payload) || !Object.hasOwn(payload, "remaining_balance")) return null;
+  return finiteUsd(payload.remaining_balance);
+}
+
+export function readPrepaidUsd(payload: unknown): number | null {
+  if (!isRecord(payload) || !isRecord(payload.total)) return null;
+  const cents = integerCents(payload.total.val);
+  if (cents === null) return null;
+  if (cents === 0) return 0;
+  return -cents / 100;
+}
+
+function readTeamId(payload: unknown): string | null {
+  if (!isRecord(payload) || typeof payload.team_id !== "string") return null;
+  return teamIdPattern.test(payload.team_id) ? payload.team_id : null;
+}
+
+async function readJson(
+  secret: string,
+  url: string,
+  fetchImpl: typeof fetch,
+): Promise<unknown | null> {
+  let response: Response;
+  try {
+    response = await fetchImpl(url, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${secret}` },
+      redirect: "manual",
+      cache: "no-store",
+      signal: AbortSignal.timeout(8_000),
+    });
+  } catch {
+    return null;
+  }
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function readGrokAccountBalance(
+  secret: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: true; usd: number } | { ok: false }> {
+  const keyInfo = await readJson(secret, XAI_API_KEY_URL, fetchImpl);
+  if (keyInfo === null) return { ok: false };
+  const direct = readRemainingUsd(keyInfo);
+  if (direct !== null) return { ok: true, usd: direct };
+  const teamId = readTeamId(keyInfo);
+  if (!teamId) return { ok: false };
+  const prepaid = await readJson(
+    secret,
+    `https://management-api.x.ai/v1/billing/teams/${teamId}/prepaid/balance`,
+    fetchImpl,
+  );
+  if (prepaid === null) return { ok: false };
+  const usd = readPrepaidUsd(prepaid);
+  return usd === null ? { ok: false } : { ok: true, usd };
+}
+
+export async function readOrganizationGrokBalance(
+  organizationId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: true; usd: number } | { ok: false }> {
+  const opened = await openOrganizationGrokKey(organizationId);
+  if (!opened.ok) return { ok: false };
+  return readGrokAccountBalance(opened.secret, fetchImpl);
 }

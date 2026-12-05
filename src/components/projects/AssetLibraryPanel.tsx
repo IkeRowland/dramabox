@@ -1,14 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   deleteTrashedAssets,
   emptyAssetTrash,
   restoreAssets,
   trashAssets,
 } from "../../app/(studio)/(chrome)/projects/trash-actions";
+import { api } from "../../lib/api";
+import { generateAssetLabel, generateSheetConfirm } from "../../lib/assets/production";
 import { trashDeleteLabel } from "../../lib/projects/trash";
+import { FavoriteToggle } from "../assets/FavoriteToggle";
+import { PrimaryButton } from "../ui/PrimaryButton";
 import { SecondaryButton } from "../ui/SecondaryButton";
 import { TrashMenus, TrashNotice, useCollectionTrash } from "./TrashMenus";
 
@@ -17,6 +22,10 @@ export type LibraryAsset = {
   name: string;
   kind: "character" | "scene" | "prop";
   trashedAt: string | null;
+  prompt?: string;
+  promptStale?: boolean;
+  favorite?: boolean;
+  sceneNumber?: string | null;
 };
 
 const kindLabels: Record<LibraryAsset["kind"], string> = {
@@ -102,6 +111,34 @@ export function AssetLibraryPanel({
   );
 }
 
+export function AssetPurgeConfirm({
+  pending,
+  onDelete,
+  onCancel,
+}: {
+  pending: boolean;
+  onDelete: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <>
+      <p className="text-xs text-text">This removes the asset.</p>
+      <SecondaryButton
+        type="button"
+        size="compact"
+        className="text-danger"
+        disabled={pending}
+        onClick={onDelete}
+      >
+        Delete forever
+      </SecondaryButton>
+      <SecondaryButton type="button" size="compact" disabled={pending} onClick={onCancel}>
+        Cancel
+      </SecondaryButton>
+    </>
+  );
+}
+
 function AssetCard({
   asset,
   selected,
@@ -117,8 +154,35 @@ function AssetCard({
   onRestore: () => void;
   onDelete: () => void;
 }) {
+  const router = useRouter();
+  const sending = useRef(false);
   const [armed, setArmed] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const trashed = asset.trashedAt != null;
+  const canGenerate = asset.kind !== "character" && (asset.prompt ?? "").trim() !== "" && asset.promptStale !== true;
+  const titleId = `library-generate-${asset.id}`;
+
+  async function confirmGenerate() {
+    if (!canGenerate || sending.current) return;
+    sending.current = true;
+    try {
+      if (asset.kind === "scene" && asset.sceneNumber) {
+        await api<{ jobId: string }>(`/api/assets/${asset.id}/generate`, {
+          method: "POST",
+          body: JSON.stringify({ confirm: true, sceneNumber: asset.sceneNumber }),
+        });
+      } else {
+        await api<{ jobId: string }>(`/api/assets/${asset.id}/generate`, {
+          method: "POST",
+          body: JSON.stringify({ confirm: true }),
+        });
+      }
+      setConfirming(false);
+      router.refresh();
+    } finally {
+      sending.current = false;
+    }
+  }
 
   return (
     <article className="relative flex flex-col gap-3 rounded-card border border-border bg-raised p-4 shadow-card">
@@ -138,6 +202,7 @@ function AssetCard({
         />
       </label>
       <p className="text-xs text-text-muted">{kindLabels[asset.kind]}</p>
+      <FavoriteToggle assetId={asset.id} favorite={asset.favorite === true} />
       {trashed ? (
         <>
           <p className="text-xs text-text-muted">{trashDeleteLabel(asset.trashedAt ?? "")}</p>
@@ -146,20 +211,11 @@ function AssetCard({
               Restore
             </SecondaryButton>
             {armed ? (
-              <>
-                <SecondaryButton
-                  type="button"
-                  size="compact"
-                  className="text-danger"
-                  disabled={pending}
-                  onClick={onDelete}
-                >
-                  Delete forever
-                </SecondaryButton>
-                <SecondaryButton type="button" size="compact" disabled={pending} onClick={() => setArmed(false)}>
-                  Cancel
-                </SecondaryButton>
-              </>
+              <AssetPurgeConfirm
+                pending={pending}
+                onDelete={onDelete}
+                onCancel={() => setArmed(false)}
+              />
             ) : (
               <SecondaryButton
                 type="button"
@@ -173,6 +229,42 @@ function AssetCard({
             )}
           </div>
         </>
+      ) : (
+        <SecondaryButton
+          type="button"
+          size="compact"
+          disabled={!canGenerate || pending}
+          aria-disabled={!canGenerate || pending ? "true" : undefined}
+          aria-label={`${generateAssetLabel} ${asset.name}`}
+          onClick={() => {
+            if (canGenerate) setConfirming(true);
+          }}
+        >
+          {generateAssetLabel}
+        </SecondaryButton>
+      )}
+      {confirming ? (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-scrim p-4 backdrop-blur-md" onMouseDown={() => setConfirming(false)}>
+          <div
+            role="dialog"
+            aria-labelledby={titleId}
+            className="flex w-[440px] max-w-full flex-col gap-5 rounded-dialog border border-border bg-raised p-6 shadow-card"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <h2 id={titleId} className="text-base font-bold text-text">
+              {generateAssetLabel}
+            </h2>
+            <p className="text-sm text-text">{generateSheetConfirm}</p>
+            <div className="flex justify-end gap-2">
+              <SecondaryButton type="button" onClick={() => setConfirming(false)}>
+                Cancel
+              </SecondaryButton>
+              <PrimaryButton type="button" onClick={() => void confirmGenerate()}>
+                {generateAssetLabel}
+              </PrimaryButton>
+            </div>
+          </div>
+        </div>
       ) : null}
     </article>
   );

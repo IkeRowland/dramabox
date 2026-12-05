@@ -3,6 +3,8 @@ import { assertGenerationAllowed } from "./generation-allowed";
 import {
   isPostedGrokStage,
   loadGrokJob,
+  recordAssetStill,
+  recordCharacterSheet,
   recordGrokJob,
   recordStylePicture,
   saveStyleText,
@@ -30,11 +32,14 @@ export type SpawnDependencies = {
   loadJob?: (jobId: string, organizationId: string) => Promise<GrokJob | null>;
   record?: (job: GrokJob, patch: GrokJobPatch) => Promise<void>;
   recordPicture?: (job: GrokJob, part: StyleRole, patch: GrokJobPatch) => Promise<void>;
+  recordSheet?: (job: GrokJob, patch: GrokJobPatch) => Promise<boolean | void>;
+  recordStill?: (job: GrokJob, patch: GrokJobPatch) => Promise<boolean | void>;
   saveStyleText?: (job: GrokJob, parsed: StyleDevelopText) => Promise<void>;
 };
 
 function modelFor(job: GrokJob): string {
   if (job.stage === "motion" || job.stage === "video") return grokVideoModel;
+  if (job.stage === "sheet" || job.stage === "still") return grokImageModel;
   if (job.stage === "style" && job.stylePart && job.stylePart !== "text") return grokImageModel;
   return grokTextModel;
 }
@@ -86,6 +91,28 @@ async function runGrokJob(job: GrokJob, organizationId: string, deps: SpawnDepen
       async () => patchFromGrok(await grokVideo(opened.secret, job.prompt, fetchImpl, { audio })),
       (patch) => record(job, patch),
     );
+    return;
+  }
+
+  if (job.stage === "sheet" || job.stage === "still") {
+    const patch = await postOne(
+      async () => patchFromGrok(await grokImage(opened.secret, job.prompt, fetchImpl)),
+      (next) => record(job, next),
+    );
+    if (patch.status === "succeeded" && patch.output_text) {
+      const stored =
+        job.stage === "still"
+          ? await (deps.recordStill ?? recordAssetStill)(job, patch)
+          : await (deps.recordSheet ?? recordCharacterSheet)(job, patch);
+      if (stored === false) {
+        await record(job, {
+          ...patch,
+          status: "failed",
+          failure_reason: grokRequestFailedMessage,
+          output_text: null,
+        });
+      }
+    }
     return;
   }
 

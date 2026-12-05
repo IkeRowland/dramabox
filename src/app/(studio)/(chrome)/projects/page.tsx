@@ -1,6 +1,7 @@
 import { Suspense, type ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { ProjectLauncher } from "../../../../components/projects/ProjectLauncher";
+import { favoriteChoices, readStoredFavorite } from "../../../../lib/assets/favorites";
 import {
   activeStylePresets,
   launcherCopy,
@@ -97,9 +98,20 @@ async function ProjectsContent({
     );
   }
 
+  const organizationId = (membership.data[0] as { organization_id?: unknown }).organization_id;
+  if (typeof organizationId !== "string") {
+    return (
+      <LauncherFrame>
+        <p role="alert" className="text-sm">
+          You cannot open projects for this account.
+        </p>
+      </LauncherFrame>
+    );
+  }
+
   await supabase.rpc("purge_expired_trash");
 
-  const [listed, stylesResult, referencesResult] = await Promise.all([
+  const [listed, stylesResult, referencesResult, favoritesResult] = await Promise.all([
     supabase
       .from("projects")
       .select(
@@ -114,6 +126,11 @@ async function ProjectsContent({
       .from("visual_style_references")
       .select("style_id, origin, kind, role")
       .eq("origin", "generated"),
+    supabase
+      .from("favorites")
+      .select("id, organization_id, asset_id, prompt_pack_id, assets(name, kind), prompt_packs(name)")
+      .eq("organization_id", organizationId)
+      .order("created_at", { ascending: false }),
   ]);
 
   if (listed.error) {
@@ -159,6 +176,17 @@ async function ProjectsContent({
       <ProjectLauncher
         projects={projects}
         styles={styles}
+        favorites={
+          favoritesResult.error
+            ? []
+            : favoriteChoices(
+                (favoritesResult.data ?? []).flatMap((row) => {
+                  const stored = readStoredFavorite(row);
+                  return stored ? [stored] : [];
+                }),
+                organizationId,
+              )
+        }
         visualStyleCount={stylesResult.error ? null : styles.length}
         dialogRequested={dialogRequested(newFlag)}
       />

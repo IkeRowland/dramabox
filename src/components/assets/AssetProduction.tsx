@@ -1,11 +1,38 @@
 "use client";
 
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import {
+  keepEpisodeAsset,
+  removeEpisodeAsset,
+  saveAssetPrompt,
+  saveLibraryAsset,
+} from "../../app/(studio)/episodes/[episodeId]/assets/library-actions";
+import {
+  approveAssetStill,
+  approveCharacterSheet,
+  uploadAssetStill,
+  uploadCharacterImage,
+} from "../../app/(studio)/episodes/[episodeId]/assets/sheet-actions";
+import { trashAssets } from "../../app/(studio)/(chrome)/projects/trash-actions";
+import {
+  batchBillLine,
+  batchCountLine,
+  batchEligible,
+  batchImageModel,
+  batchStillTitle,
+  runBatch,
+  type BatchKind,
+} from "../../lib/assets/batch";
+import { openFactsMessage } from "../../lib/assets/blanks";
+import { shownStoredPrompt } from "../../lib/assets/prompt-stale";
+import { laterChangeLine, sheetWardrobe, firstWardrobeScene } from "../../lib/assets/scene-state";
+import type { Fact } from "../../lib/domain/fact";
+import { sceneNumberPattern } from "../../lib/facts/span";
+import { canApproveAssetStill, canApproveCharacterSheet, portraitNeedsSheet } from "../../lib/assets/sheet";
 import type { ExtractKind } from "../../lib/domain/job";
 import { api } from "../../lib/api";
 import {
-  addAssetDisabledSuffix,
   addAssetLabel,
   assetActionDisabledSuffix,
   assetGroups,
@@ -17,8 +44,12 @@ import {
   emptyField,
   extractingStatus,
   generateAssetLabel,
+  generateSheetConfirm,
   groupCountLabel,
+  assetIsReady,
+  readyLibraryCount,
   readyTotalText,
+  sheetRequiredCopy,
   uploadAssetLabel,
   insideChoice,
   insideOutsideQuestion,
@@ -31,6 +62,8 @@ import {
   type SceneSide,
   type SiteSummary,
 } from "../../lib/assets/production";
+import { FavoriteToggle } from "./FavoriteToggle";
+import { PrimaryButton } from "../ui/PrimaryButton";
 import { StatusChip } from "../ui/StatusChip";
 import { SecondaryButton } from "../ui/SecondaryButton";
 import { TextField } from "../ui/TextField";
@@ -41,11 +74,62 @@ const reextractKind: Record<string, ExtractKind> = {
   "Re-extract props": "prop",
 };
 
+const batchKindForLabel: Record<string, BatchKind> = {
+  "Batch characters": "character",
+  "Batch scenes": "scene",
+  "Batch props": "prop",
+};
+
 const groupKind: Record<(typeof assetGroups)[number]["id"], ExtractKind> = {
   characters: "character",
   scenes: "scene",
   props: "prop",
 };
+
+export function BatchStillDialog({
+  count,
+  aspectRatio,
+  pending,
+  onCancel,
+  onConfirm,
+}: {
+  count: number;
+  aspectRatio: "16:9" | "9:16";
+  pending: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const titleId = "batch-stills-title";
+  return (
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center bg-scrim p-4 backdrop-blur-md"
+      onMouseDown={onCancel}
+    >
+      <div
+        role="dialog"
+        aria-labelledby={titleId}
+        className="flex w-[440px] max-w-full flex-col gap-5 rounded-dialog border border-border bg-raised p-6 shadow-card md:w-[520px]"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <h2 id={titleId} className="text-base font-bold text-text">
+          {batchStillTitle}
+        </h2>
+        <p className="text-sm text-text">{batchCountLine(count)}</p>
+        <p className="text-sm text-text">{batchImageModel}</p>
+        <p className="text-sm text-text">{aspectRatio}</p>
+        <p className="text-sm text-text">{batchBillLine}</p>
+        <div className="flex justify-end gap-2">
+          <SecondaryButton type="button" disabled={pending} onClick={onCancel}>
+            Cancel
+          </SecondaryButton>
+          <PrimaryButton type="button" disabled={pending} onClick={onConfirm}>
+            {batchStillTitle}
+          </PrimaryButton>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function shown(value: string | undefined): string {
   if (typeof value !== "string" || value.trim() === "") return emptyField;
@@ -79,6 +163,9 @@ export function AssetProduction({
   places = [],
   sites = [],
   openBlanks = [],
+  aspectRatio = "16:9",
+  cast = [],
+  seasonFacts = [],
 }: {
   children?: ReactNode;
   scriptLocked?: boolean;
@@ -91,20 +178,26 @@ export function AssetProduction({
   places?: readonly PlaceSummary[];
   sites?: readonly SiteSummary[];
   openBlanks?: readonly OpenBlank[];
+  aspectRatio?: "16:9" | "9:16";
+  cast?: readonly LinkedAsset[];
+  seasonFacts?: readonly Fact[];
 }) {
   const total = assets.length;
+  const ready = readyLibraryCount(assets);
   return (
     <section data-asset-production className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-baseline gap-3">
           <h1 className="text-base font-bold text-text">{assetTitle}</h1>
-          <p className="text-sm text-text-muted tabular-nums">{readyTotalText(total)}</p>
+          <p className="text-sm text-text-muted tabular-nums">{readyTotalText(total, ready)}</p>
         </div>
         {scriptLocked ? (
           <ExtractToolbar
             projectId={projectId}
             episodeId={episodeId}
             openKinds={openKinds}
+            assets={assets}
+            aspectRatio={aspectRatio}
           />
         ) : (
           <div className="flex flex-wrap items-center justify-end gap-2">
@@ -119,51 +212,180 @@ export function AssetProduction({
           </div>
         )}
       </div>
-      {assetGroups.map((group, index) => {
-        const kind = groupKind[group.id];
-        const linked = assets.filter((asset) => asset.kind === kind);
-        const note = contradictionText(contradictions[kind]);
-        return (
-          <section key={group.id} aria-labelledby={`asset-group-${group.id}`} className="flex flex-col gap-3">
-            <div className="flex items-center gap-2">
-              <h2 id={`asset-group-${group.id}`} className="text-sm font-bold text-text">
-                {group.label}
-              </h2>
-              <p className="text-sm text-text-muted tabular-nums">
-                {linked.length === 0 ? groupCountLabel : String(linked.length)}
-              </p>
-              <DisabledPill
-                label={addAssetLabel}
-                suffix={` for ${group.label}${addAssetDisabledSuffix}`}
-                compact
-              />
-            </div>
-            {note ? <p className="text-sm text-text">{note}</p> : null}
-            {index === 0 && children ? <div>{children}</div> : null}
-            <div className="grid grid-cols-4 gap-4">
-              {linked.length === 0 ? (
-                <EmptyAssetCard id={group.id} label={group.label} icon={group.icon} />
-              ) : (
-                linked.map((asset) => (
-                  <AssetCard
-                    key={asset.id}
-                    asset={asset}
-                    label={group.label}
-                    icon={group.icon}
-                    scriptLocked={scriptLocked}
-                    projectId={projectId}
-                    episodeId={episodeId}
-                    building={openPromptIds.includes(asset.id)}
-                    places={places}
-                    sites={sites}
-                    openBlanks={openBlanks.filter((blank) => blank.assetId === asset.id)}
-                  />
-                ))
-              )}
-            </div>
-          </section>
-        );
-      })}
+      {scriptLocked && cast.length > 0 ? (
+        <ProjectCast projectId={projectId} episodeId={episodeId} cast={cast} />
+      ) : null}
+      {assetGroups.map((group, index) => (
+        <AssetGroup
+          key={group.id}
+          group={group}
+          assets={assets}
+          note={contradictionText(contradictions[groupKind[group.id]])}
+          scriptLocked={scriptLocked}
+          projectId={projectId}
+          episodeId={episodeId}
+          openPromptIds={openPromptIds}
+          places={places}
+          sites={sites}
+          openBlanks={openBlanks}
+          seasonFacts={seasonFacts}
+        >
+          {index === 0 ? children : null}
+        </AssetGroup>
+      ))}
+    </section>
+  );
+}
+
+const emptyLibraryFields = {
+  name: "",
+  role: "",
+  appearance: "",
+  styling: "",
+  location: "",
+  time: "",
+  description: "",
+  lighting: "",
+  type: "",
+  rank: "",
+};
+
+function ProjectCast({
+  projectId,
+  episodeId,
+  cast,
+}: {
+  projectId: string;
+  episodeId: string;
+  cast: readonly LinkedAsset[];
+}) {
+  const router = useRouter();
+  const sending = useRef(false);
+  const [error, setError] = useState("");
+
+  async function keep(assetId: string) {
+    if (sending.current || projectId === "" || episodeId === "") return;
+    sending.current = true;
+    setError("");
+    try {
+      const result = await keepEpisodeAsset({ projectId, episodeId, assetId });
+      if (result.error) setError(result.error);
+      else router.refresh();
+    } finally {
+      sending.current = false;
+    }
+  }
+
+  return (
+    <section aria-label="Project cast" className="flex flex-col gap-2">
+      <h2 className="text-sm font-bold text-text">Project cast</h2>
+      {error !== "" ? (
+        <p role="status" className="text-sm text-text">
+          {error}
+        </p>
+      ) : null}
+      <ul className="flex flex-col gap-2">
+        {cast.map((asset) => (
+          <li key={asset.id} className="flex items-center justify-between gap-3 rounded-card border border-border bg-raised px-3 py-2">
+            <span className="truncate text-sm text-text">{asset.name}</span>
+            <SecondaryButton type="button" size="compact" onClick={() => void keep(asset.id)}>
+              Keep
+            </SecondaryButton>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function AssetGroup({
+  group,
+  assets,
+  note,
+  scriptLocked,
+  projectId,
+  episodeId,
+  openPromptIds,
+  places,
+  sites,
+  openBlanks,
+  seasonFacts,
+  children,
+}: {
+  group: (typeof assetGroups)[number];
+  assets: readonly LinkedAsset[];
+  note: string | null;
+  scriptLocked: boolean;
+  projectId: string;
+  episodeId: string;
+  openPromptIds: readonly string[];
+  places: readonly PlaceSummary[];
+  sites: readonly SiteSummary[];
+  openBlanks: readonly OpenBlank[];
+  seasonFacts: readonly Fact[];
+  children?: ReactNode;
+}) {
+  const [adding, setAdding] = useState(false);
+  const kind = groupKind[group.id];
+  const linked = assets.filter((asset) => asset.kind === kind);
+  return (
+    <section aria-labelledby={`asset-group-${group.id}`} className="flex flex-col gap-3">
+      <div className="flex items-center gap-2">
+        <h2 id={`asset-group-${group.id}`} className="text-sm font-bold text-text">
+          {group.label}
+        </h2>
+        <p className="text-sm text-text-muted tabular-nums">
+          {linked.length === 0 ? groupCountLabel : String(linked.length)}
+        </p>
+        {scriptLocked ? (
+          <SecondaryButton
+            type="button"
+            size="compact"
+            aria-label={`Add ${group.label}`}
+            aria-expanded={adding}
+            onClick={() => setAdding((open) => !open)}
+          >
+            {addAssetLabel}
+          </SecondaryButton>
+        ) : null}
+      </div>
+      {note ? <p className="text-sm text-text">{note}</p> : null}
+      {children ? <div>{children}</div> : null}
+      <div className="grid grid-cols-4 gap-4">
+        {adding ? (
+          <article className="min-w-0 rounded-card border border-border bg-raised p-3">
+            <LibraryAssetForm
+              kind={kind}
+              projectId={projectId}
+              episodeId={episodeId}
+              assetId={null}
+              initial={emptyLibraryFields}
+              onClose={() => setAdding(false)}
+              className=""
+            />
+          </article>
+        ) : null}
+        {linked.length === 0 ? (
+          <EmptyAssetCard id={group.id} label={group.label} icon={group.icon} />
+        ) : (
+          linked.map((asset) => (
+            <AssetCard
+              key={asset.id}
+              asset={asset}
+              label={group.label}
+              icon={group.icon}
+              scriptLocked={scriptLocked}
+              projectId={projectId}
+              episodeId={episodeId}
+              building={openPromptIds.includes(asset.id)}
+              places={places}
+              sites={sites}
+              openBlanks={openBlanks.filter((blank) => blank.assetId === asset.id)}
+              seasonFacts={seasonFacts}
+            />
+          ))
+        )}
+      </div>
     </section>
   );
 }
@@ -172,10 +394,14 @@ function ExtractToolbar({
   projectId,
   episodeId,
   openKinds,
+  assets,
+  aspectRatio,
 }: {
   projectId: string;
   episodeId: string;
   openKinds: readonly ExtractKind[];
+  assets: readonly LinkedAsset[];
+  aspectRatio: "16:9" | "9:16";
 }) {
   const router = useRouter();
   const sending = useRef<Record<ExtractKind, boolean>>({
@@ -183,7 +409,12 @@ function ExtractToolbar({
     scene: false,
     prop: false,
   });
+  const batching = useRef(false);
   const [errors, setErrors] = useState<Partial<Record<ExtractKind, string>>>({});
+  const [batchKind, setBatchKind] = useState<BatchKind | null>(null);
+  const [batchNote, setBatchNote] = useState("");
+  const [batchPending, setBatchPending] = useState(false);
+  const chosen = batchKind ? batchEligible(assets, batchKind) : [];
 
   async function start(kind: ExtractKind) {
     if (projectId === "" || episodeId === "" || sending.current[kind]) return;
@@ -204,10 +435,76 @@ function ExtractToolbar({
     }
   }
 
+  async function confirmBatch() {
+    if (!batchKind || batching.current) return;
+    batching.current = true;
+    setBatchPending(true);
+    setBatchNote("");
+    const eligible = batchEligible(assets, batchKind);
+    const ids = eligible.flatMap((asset) => {
+      if (asset.kind === "scene" && !sceneNumberPattern.test((asset.sceneNumber ?? "").trim())) return [];
+      return [asset.id];
+    });
+    try {
+      const result = await runBatch(ids, async (id) => {
+        const asset = eligible.find((item) => item.id === id);
+        const body =
+          asset?.kind === "scene"
+            ? { confirm: true, sceneNumber: asset.sceneNumber }
+            : { confirm: true };
+        try {
+          await api<{ jobId: string }>(`/api/assets/${id}/generate`, {
+            method: "POST",
+            body: JSON.stringify(body),
+          });
+          return { ok: true as const, jobId: id };
+        } catch (caught) {
+          return { ok: false as const, message: thrownMessage(caught) ?? "Check the text and try again." };
+        }
+      });
+      setBatchKind(null);
+      if (result.refusal) {
+        const started = result.started.length === 0 ? "No stills started." : `Started ${result.started.join(", ")}.`;
+        setBatchNote(`${started} ${result.refusal}`);
+      }
+      if (result.started.length > 0) router.refresh();
+    } finally {
+      batching.current = false;
+      setBatchPending(false);
+    }
+  }
+
   return (
     <div className="flex flex-col items-end gap-2">
       <div className="flex flex-wrap items-center justify-end gap-2">
         {assetToolbar.map((action) => {
+          const batchKindLabel = batchKindForLabel[action.label];
+          if (batchKindLabel) {
+            const eligible = batchEligible(assets, batchKindLabel);
+            if (eligible.length === 0) {
+              return (
+                <DisabledPill
+                  key={action.label}
+                  label={action.label}
+                  suffix={assetActionDisabledSuffix}
+                  tone={action.accent ? "accent" : "default"}
+                />
+              );
+            }
+            return (
+              <SecondaryButton
+                key={action.label}
+                type="button"
+                tone="accent"
+                onClick={() => {
+                  setBatchNote("");
+                  setBatchKind(batchKindLabel);
+                }}
+              >
+                {action.label}
+              </SecondaryButton>
+            );
+          }
           const kind = reextractKind[action.label];
           if (!kind) {
             return (
@@ -233,6 +530,20 @@ function ExtractToolbar({
           );
         })}
       </div>
+      {batchNote !== "" ? (
+        <p role="status" className="text-sm text-text">
+          {batchNote}
+        </p>
+      ) : null}
+      {batchKind ? (
+        <BatchStillDialog
+          count={chosen.length}
+          aspectRatio={aspectRatio}
+          pending={batchPending}
+          onCancel={() => setBatchKind(null)}
+          onConfirm={() => void confirmBatch()}
+        />
+      ) : null}
       {(["character", "scene", "prop"] as const).map((kind) => {
         const open = openKinds.includes(kind);
         const error = errors[kind];
@@ -259,6 +570,7 @@ function AssetCard({
   places,
   sites,
   openBlanks,
+  seasonFacts,
 }: {
   asset: LinkedAsset;
   label: string;
@@ -270,11 +582,13 @@ function AssetCard({
   places: readonly PlaceSummary[];
   sites: readonly SiteSummary[];
   openBlanks: readonly OpenBlank[];
+  seasonFacts: readonly Fact[];
 }) {
   const router = useRouter();
   const sending = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [editing, setEditing] = useState(false);
   const role = asset.kind === "scene" ? "Scene" : shown(asset.kind === "character" ? asset.facts.role : asset.facts.type);
   const first = shown(asset.kind === "character" ? asset.facts.appearance : asset.facts.description);
   const second =
@@ -306,17 +620,54 @@ function AssetCard({
     }
   }
 
+  async function removeFromEpisode() {
+    if (!scriptLocked || projectId === "" || episodeId === "" || sending.current || building) return;
+    sending.current = true;
+    setPending(true);
+    setError("");
+    try {
+      const result = await removeEpisodeAsset({
+        projectId,
+        episodeId,
+        assetId: asset.id,
+      });
+      if (result.error) setError(result.error);
+      else router.refresh();
+    } finally {
+      sending.current = false;
+      setPending(false);
+    }
+  }
+
+  async function trash() {
+    if (!scriptLocked || projectId === "" || sending.current || building) return;
+    sending.current = true;
+    setPending(true);
+    setError("");
+    try {
+      const result = await trashAssets(projectId, [asset.id]);
+      if (result.error) setError(result.error);
+      else router.refresh();
+    } finally {
+      sending.current = false;
+      setPending(false);
+    }
+  }
+
+  const scene = asset.kind === "scene" ? sceneParts(asset) : { location: "", time: "" };
+
   return (
     <article className="min-w-0 rounded-card border border-border bg-raised p-3">
       <div className="relative flex aspect-video items-center justify-center rounded-control bg-raised-2 text-text-faint">
         <div className="absolute top-2 left-2">
-          <StatusChip status="pending" />
+          <StatusChip status={assetIsReady(asset) ? "ready" : "pending"} />
         </div>
         <GroupIcon icon={icon} />
       </div>
       <p className="mt-3 truncate text-sm font-bold text-text">{asset.name}</p>
       <p className="truncate text-xs text-text-muted">{role}</p>
       <div className="mt-3 flex flex-wrap gap-2">
+        <FavoriteToggle assetId={asset.id} favorite={asset.favorite === true} />
         {scriptLocked ? (
           <SecondaryButton
             size="compact"
@@ -328,25 +679,125 @@ function AssetCard({
             {buildPromptLabel}
           </SecondaryButton>
         ) : null}
-        <DisabledPill
-          label={generateAssetLabel}
-          suffix={` for ${label}${cardActionDisabledSuffix}`}
-          compact
-        />
-        <DisabledPill
-          label={uploadAssetLabel}
-          suffix={` for ${label}${cardActionDisabledSuffix}`}
-          compact
-        />
+        {scriptLocked ? (
+          <SecondaryButton
+            type="button"
+            size="compact"
+            disabled={closed}
+            aria-expanded={editing}
+            aria-label={`Edit ${asset.name}`}
+            onClick={() => setEditing((open) => !open)}
+          >
+            Edit
+          </SecondaryButton>
+        ) : null}
+        {scriptLocked ? (
+          <SecondaryButton
+            type="button"
+            size="compact"
+            disabled={closed}
+            aria-label={`Trash ${asset.name}`}
+            onClick={() => void trash()}
+          >
+            Trash
+          </SecondaryButton>
+        ) : null}
+        {scriptLocked ? (
+          <SecondaryButton
+            type="button"
+            size="compact"
+            disabled={pending}
+            aria-label={`Remove ${asset.name} from episode`}
+            onClick={() => void removeFromEpisode()}
+          >
+            Remove from episode
+          </SecondaryButton>
+        ) : null}
+        {asset.kind === "character" ? (
+          <CharacterSheetControls
+            asset={asset}
+            projectId={projectId}
+            episodeId={episodeId}
+            closed={closed}
+            openBlanks={openBlanks}
+          />
+        ) : asset.kind === "scene" || asset.kind === "prop" ? (
+          <StillControls
+            asset={asset}
+            projectId={projectId}
+            episodeId={episodeId}
+            closed={closed}
+            openBlanks={openBlanks}
+          />
+        ) : (
+          <>
+            <DisabledPill
+              label={generateAssetLabel}
+              suffix={` for ${label}${cardActionDisabledSuffix}`}
+              compact
+            />
+            <DisabledPill
+              label={uploadAssetLabel}
+              suffix={` for ${label}${cardActionDisabledSuffix}`}
+              compact
+            />
+          </>
+        )}
       </div>
       {line !== "" ? (
         <p role="status" className="mt-2 text-sm text-text">
           {line}
         </p>
       ) : null}
+      {editing ? (
+        <LibraryAssetForm
+          key={[
+            asset.id,
+            asset.name,
+            asset.facts.role,
+            asset.facts.appearance,
+            asset.facts.styling,
+            asset.facts.location,
+            asset.facts.time,
+            asset.facts.description,
+            asset.facts.lighting,
+            asset.facts.type,
+            asset.facts.rank,
+          ].join("|")}
+          kind={asset.kind}
+          projectId={projectId}
+          episodeId={episodeId}
+          assetId={asset.id}
+          initial={{
+            name: asset.kind === "scene" ? "" : asset.name,
+            role: asset.facts.role ?? "",
+            appearance: asset.facts.appearance ?? "",
+            styling: asset.facts.styling ?? "",
+            location: scene.location,
+            time: scene.time,
+            description: asset.facts.description ?? "",
+            lighting: asset.facts.lighting ?? "",
+            type: asset.facts.type ?? "",
+            rank: asset.facts.rank ?? "",
+          }}
+          onClose={() => setEditing(false)}
+        />
+      ) : null}
       <p className="mt-3 text-xs text-text-faint">{first}</p>
       <p className="text-xs text-text-faint">{second}</p>
-      <p className="truncate text-xs text-text-faint">{shown(asset.prompt)}</p>
+      <p className="truncate text-xs text-text-faint">
+        {shownStoredPrompt(asset.prompt, asset.promptStale === true)}
+      </p>
+      {scriptLocked ? (
+        <PromptEditor
+          key={`${asset.id}|${asset.promptStale === true ? "stale" : "current"}|${asset.prompt}`}
+          assetId={asset.id}
+          assetName={asset.name}
+          projectId={projectId}
+          episodeId={episodeId}
+          initial={asset.promptStale === true ? "" : asset.prompt}
+        />
+      ) : null}
       {asset.kind === "character" ? (
         <CharacterSpeech
           key={`${asset.id}|${asset.speechNote ?? ""}|${asset.speechSample ?? ""}`}
@@ -357,6 +808,7 @@ function AssetCard({
           speechSample={asset.speechSample ?? ""}
         />
       ) : null}
+      {asset.kind === "character" ? <LaterWardrobe name={asset.name} facts={seasonFacts} /> : null}
       {openBlanks.length > 0 ? (
         <div className="mt-3 flex flex-col gap-3">
           {openBlanks.map((blank) => (
@@ -372,6 +824,247 @@ function AssetCard({
       <SceneCity asset={asset} places={places} projectId={projectId} episodeId={episodeId} />
       <SceneSite asset={asset} sites={sites} projectId={projectId} episodeId={episodeId} />
     </article>
+  );
+}
+
+const sceneDot = " \u00B7 ";
+
+function sceneParts(asset: LinkedAsset): { location: string; time: string } {
+  const location = asset.facts.location?.trim() ?? "";
+  const time = asset.facts.time?.trim() ?? "";
+  if (location !== "" || time !== "") return { location, time };
+  const splitAt = asset.name.indexOf(sceneDot);
+  if (splitAt === -1) return { location: asset.name, time: "" };
+  return {
+    location: asset.name.slice(0, splitAt),
+    time: asset.name.slice(splitAt + sceneDot.length),
+  };
+}
+
+function PromptEditor({
+  assetId,
+  assetName,
+  projectId,
+  episodeId,
+  initial,
+}: {
+  assetId: string;
+  assetName: string;
+  projectId: string;
+  episodeId: string;
+  initial: string;
+}) {
+  const router = useRouter();
+  const [prompt, setPrompt] = useState(initial);
+  const [error, setError] = useState("");
+  const [pending, startTransition] = useTransition();
+  const ready = prompt.trim() !== "" && projectId !== "" && episodeId !== "";
+
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!ready || pending) return;
+    setError("");
+    startTransition(async () => {
+      const result = await saveAssetPrompt({
+        projectId,
+        episodeId,
+        assetId,
+        prompt,
+      });
+      if (result.error) {
+        setError(result.error);
+        return;
+      }
+      router.refresh();
+    });
+  }
+
+  return (
+    <form onSubmit={save} className="mt-3 flex flex-col gap-2">
+      <label htmlFor={`prompt-${assetId}`} className="flex w-full flex-col gap-2 text-sm font-medium text-text">
+        Prompt
+        <textarea
+          id={`prompt-${assetId}`}
+          value={prompt}
+          maxLength={8000}
+          rows={3}
+          disabled={pending}
+          onChange={(event) => setPrompt(event.target.value)}
+          className="w-full rounded-control border border-border bg-raised px-3 py-2 font-normal text-text outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        />
+      </label>
+      {error !== "" ? (
+        <p role="status" className="text-sm text-text">
+          {error}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        <SecondaryButton
+          type="submit"
+          size="compact"
+          disabled={!ready || pending}
+          aria-label={`Save prompt for ${assetName}`}
+        >
+          Save
+        </SecondaryButton>
+      </div>
+    </form>
+  );
+}
+
+function LibraryAssetForm({
+  kind,
+  projectId,
+  episodeId,
+  assetId,
+  initial,
+  onClose,
+  className = "mt-3",
+}: {
+  kind: ExtractKind;
+  projectId: string;
+  episodeId: string;
+  assetId: string | null;
+  initial: typeof emptyLibraryFields;
+  onClose: () => void;
+  className?: string;
+}) {
+  const router = useRouter();
+  const [error, setError] = useState("");
+  const [pending, startTransition] = useTransition();
+  const [name, setName] = useState(initial.name);
+  const [role, setRole] = useState(initial.role);
+  const [appearance, setAppearance] = useState(initial.appearance);
+  const [styling, setStyling] = useState(initial.styling);
+  const [location, setLocation] = useState(initial.location);
+  const [time, setTime] = useState(initial.time);
+  const [description, setDescription] = useState(initial.description);
+  const [lighting, setLighting] = useState(initial.lighting);
+  const [type, setType] = useState(initial.type);
+  const [rank, setRank] = useState(initial.rank);
+  const fieldId = assetId ?? `new-${kind}`;
+  const ready =
+    kind === "character"
+      ? name.trim() !== "" && role !== "" && appearance.trim() !== "" && styling.trim() !== ""
+      : kind === "scene"
+        ? location.trim() !== "" && time.trim() !== "" && description.trim() !== "" && lighting.trim() !== ""
+        : name.trim() !== "" && type.trim() !== "" && description.trim() !== "" && rank.trim() !== "";
+
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!ready || projectId === "" || episodeId === "" || pending) return;
+    setError("");
+    const fields =
+      kind === "character"
+        ? { kind, name, role, appearance, styling }
+        : kind === "scene"
+          ? { kind, location, time, description, lighting }
+          : { kind, name, type, description, rank };
+    startTransition(async () => {
+      const result = await saveLibraryAsset({
+        projectId,
+        episodeId,
+        assetId,
+        fields,
+      });
+      if (result.error) {
+        setError(result.error);
+        return;
+      }
+      onClose();
+      router.refresh();
+    });
+  }
+
+  return (
+    <form data-library-form={kind} onSubmit={save} className={`${className} flex flex-col gap-2`}>
+      {kind === "character" ? (
+        <>
+          <TextField id={`name-${fieldId}`} label="Name" value={name} maxLength={160} onChange={(event) => setName(event.target.value)} />
+          <label className="flex flex-col gap-2 text-sm font-medium text-text" htmlFor={`role-${fieldId}`}>
+            Role
+            <select
+              id={`role-${fieldId}`}
+              value={role}
+              className="h-10 w-full rounded-control border border-border bg-raised px-3 font-normal text-text"
+              onChange={(event) => setRole(event.target.value)}
+            >
+              <option value="">Choose a role</option>
+              <option value="protagonist">protagonist</option>
+              <option value="supporting">supporting</option>
+              <option value="extra">extra</option>
+            </select>
+          </label>
+          <TextField
+            id={`appearance-${fieldId}`}
+            label="Appearance"
+            value={appearance}
+            maxLength={2000}
+            onChange={(event) => setAppearance(event.target.value)}
+          />
+          <TextField
+            id={`styling-${fieldId}`}
+            label="Styling"
+            value={styling}
+            maxLength={2000}
+            onChange={(event) => setStyling(event.target.value)}
+          />
+        </>
+      ) : null}
+      {kind === "scene" ? (
+        <>
+          <TextField
+            id={`location-${fieldId}`}
+            label="Location"
+            value={location}
+            maxLength={160}
+            onChange={(event) => setLocation(event.target.value)}
+          />
+          <TextField id={`time-${fieldId}`} label="Time" value={time} maxLength={160} onChange={(event) => setTime(event.target.value)} />
+          <TextField
+            id={`description-${fieldId}`}
+            label="Description"
+            value={description}
+            maxLength={2000}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+          <TextField
+            id={`lighting-${fieldId}`}
+            label="Lighting"
+            value={lighting}
+            maxLength={2000}
+            onChange={(event) => setLighting(event.target.value)}
+          />
+        </>
+      ) : null}
+      {kind === "prop" ? (
+        <>
+          <TextField id={`name-${fieldId}`} label="Name" value={name} maxLength={160} onChange={(event) => setName(event.target.value)} />
+          <TextField id={`type-${fieldId}`} label="Type" value={type} maxLength={160} onChange={(event) => setType(event.target.value)} />
+          <TextField
+            id={`description-${fieldId}`}
+            label="Description"
+            value={description}
+            maxLength={2000}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+          <TextField id={`rank-${fieldId}`} label="Rank" value={rank} maxLength={40} onChange={(event) => setRank(event.target.value)} />
+        </>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        <SecondaryButton type="submit" size="compact" disabled={pending || !ready}>
+          Save
+        </SecondaryButton>
+        <SecondaryButton type="button" size="compact" disabled={pending} onClick={onClose}>
+          Cancel
+        </SecondaryButton>
+      </div>
+      {error !== "" ? (
+        <p role="status" className="text-sm text-text">
+          {error}
+        </p>
+      ) : null}
+    </form>
   );
 }
 
@@ -815,6 +1508,313 @@ function SiteForm({
         </p>
       ) : null}
     </form>
+  );
+}
+
+function OpenFactsBlock({ blanks }: { blanks: readonly OpenBlank[] }) {
+  if (blanks.length === 0) return null;
+  return (
+    <p className="basis-full text-sm text-text">
+      {openFactsMessage(blanks.map((blank) => blank.field))}{" "}
+      {blanks.map((blank) => (
+        <a key={blank.id} href={`#blank-${blank.id}`} className="underline">
+          {blank.field}
+        </a>
+      ))}
+    </p>
+  );
+}
+
+function LaterWardrobe({ name, facts }: { name: string; facts: readonly Fact[] }) {
+  const later = sheetWardrobe(facts, name, firstWardrobeScene(facts, name)).laterChanges;
+  if (later.length === 0) return null;
+  return (
+    <div className="mt-3 flex flex-col gap-1">
+      {later.map((fact) => (
+        <p key={fact.id} className="text-xs text-text-faint">
+          {laterChangeLine(fact)}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+function CharacterSheetControls({
+  asset,
+  projectId,
+  episodeId,
+  closed,
+  openBlanks,
+}: {
+  asset: LinkedAsset;
+  projectId: string;
+  episodeId: string;
+  closed: boolean;
+  openBlanks: readonly OpenBlank[];
+}) {
+  const router = useRouter();
+  const sending = useRef(false);
+  const [confirming, setConfirming] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [message, setMessage] = useState("");
+  const files = asset.files ?? [];
+  const canGenerate = asset.prompt.trim() !== "" && asset.promptStale !== true && openBlanks.length === 0;
+  const approved = typeof asset.sheetApprovedAt === "string" && asset.sheetApprovedAt !== "";
+  const titleId = `generate-${asset.id}`;
+
+  async function confirmGenerate() {
+    if (!canGenerate || sending.current || projectId === "") return;
+    sending.current = true;
+    setMessage("");
+    try {
+      await api<{ jobId: string }>(`/api/assets/${asset.id}/generate`, {
+        method: "POST",
+        body: JSON.stringify({ confirm: true }),
+      });
+      setConfirming(false);
+      router.refresh();
+    } catch (caught) {
+      const text = thrownMessage(caught);
+      if (text) setMessage(text);
+    } finally {
+      sending.current = false;
+    }
+  }
+
+  async function upload(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (sending.current) return;
+    sending.current = true;
+    setMessage("");
+    try {
+      const data = new FormData(event.currentTarget);
+      data.set("assetId", asset.id);
+      data.set("projectId", projectId);
+      data.set("episodeId", episodeId);
+      const result = await uploadCharacterImage(data);
+      if (result.error) setMessage(result.error);
+      else {
+        setUploading(false);
+        router.refresh();
+      }
+    } finally {
+      sending.current = false;
+    }
+  }
+
+  async function approve() {
+    if (sending.current || !canApproveCharacterSheet(files)) return;
+    sending.current = true;
+    setMessage("");
+    try {
+      const result = await approveCharacterSheet({ projectId, episodeId, assetId: asset.id });
+      if (result.error) setMessage(result.error);
+      else router.refresh();
+    } finally {
+      sending.current = false;
+    }
+  }
+
+  return (
+    <>
+      {canGenerate ? (
+        <SecondaryButton type="button" size="compact" disabled={closed} onClick={() => setConfirming(true)}>
+          {generateAssetLabel}
+        </SecondaryButton>
+      ) : (
+        <DisabledPill label={generateAssetLabel} suffix={` for ${asset.name}${cardActionDisabledSuffix}`} compact />
+      )}
+      <SecondaryButton type="button" size="compact" disabled={closed} onClick={() => setUploading((open) => !open)}>
+        {uploadAssetLabel}
+      </SecondaryButton>
+      {portraitNeedsSheet(files) ? <p className="basis-full text-xs text-text">{sheetRequiredCopy}</p> : null}
+      {!approved && canApproveCharacterSheet(files) ? (
+        <SecondaryButton type="button" size="compact" disabled={closed} aria-label={`Approve ${asset.name}`} onClick={() => void approve()}>
+          Approve
+        </SecondaryButton>
+      ) : null}
+      <OpenFactsBlock blanks={openBlanks} />
+      {message !== "" ? (
+        <p role="status" className="basis-full text-sm text-text">
+          {message}
+        </p>
+      ) : null}
+      {uploading ? (
+        <form className="basis-full flex flex-col gap-2" onSubmit={(event) => void upload(event)}>
+          <label className="flex flex-col gap-2 text-sm font-medium text-text">
+            Sheet or Portrait
+            <select name="choice" defaultValue="sheet" className="h-10 w-full rounded-control border border-border bg-raised px-3 font-normal text-text">
+              <option value="sheet">Sheet</option>
+              <option value="portrait">Portrait</option>
+            </select>
+          </label>
+          <input name="file" type="file" accept="image/jpeg,image/png,image/webp" required className="text-sm text-text" />
+          <SecondaryButton type="submit" size="compact">
+            {uploadAssetLabel}
+          </SecondaryButton>
+        </form>
+      ) : null}
+      {confirming ? (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-scrim p-4 backdrop-blur-md" onMouseDown={() => setConfirming(false)}>
+          <div
+            role="dialog"
+            aria-labelledby={titleId}
+            className="flex w-[440px] max-w-full flex-col gap-5 rounded-dialog border border-border bg-raised p-6 shadow-card"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <h2 id={titleId} className="text-base font-bold text-text">
+              {generateAssetLabel}
+            </h2>
+            <p className="text-sm text-text">{generateSheetConfirm}</p>
+            <div className="flex justify-end gap-2">
+              <SecondaryButton type="button" onClick={() => setConfirming(false)}>
+                Cancel
+              </SecondaryButton>
+              <PrimaryButton type="button" onClick={() => void confirmGenerate()}>
+                {generateAssetLabel}
+              </PrimaryButton>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function StillControls({
+  asset,
+  projectId,
+  episodeId,
+  closed,
+  openBlanks,
+}: {
+  asset: LinkedAsset;
+  projectId: string;
+  episodeId: string;
+  closed: boolean;
+  openBlanks: readonly OpenBlank[];
+}) {
+  const router = useRouter();
+  const sending = useRef(false);
+  const [confirming, setConfirming] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [message, setMessage] = useState("");
+  const files = asset.files ?? [];
+  const canGenerate = asset.prompt.trim() !== "" && asset.promptStale !== true && openBlanks.length === 0;
+  const titleId = `generate-${asset.id}`;
+
+  async function confirmGenerate() {
+    if (!canGenerate || sending.current || projectId === "") return;
+    sending.current = true;
+    setMessage("");
+    const body =
+      asset.kind === "scene"
+        ? { confirm: true, sceneNumber: asset.sceneNumber }
+        : { confirm: true };
+    try {
+      await api<{ jobId: string }>(`/api/assets/${asset.id}/generate`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      setConfirming(false);
+      router.refresh();
+    } catch (caught) {
+      const text = thrownMessage(caught);
+      if (text) setMessage(text);
+    } finally {
+      sending.current = false;
+    }
+  }
+
+  async function upload(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (sending.current) return;
+    sending.current = true;
+    setMessage("");
+    try {
+      const data = new FormData(event.currentTarget);
+      data.set("assetId", asset.id);
+      data.set("projectId", projectId);
+      data.set("episodeId", episodeId);
+      const result = await uploadAssetStill(data);
+      if (result.error) setMessage(result.error);
+      else {
+        setUploading(false);
+        router.refresh();
+      }
+    } finally {
+      sending.current = false;
+    }
+  }
+
+  async function approve() {
+    if (sending.current || !canApproveAssetStill(files)) return;
+    sending.current = true;
+    setMessage("");
+    try {
+      const result = await approveAssetStill({ projectId, episodeId, assetId: asset.id });
+      if (result.error) setMessage(result.error);
+      else router.refresh();
+    } finally {
+      sending.current = false;
+    }
+  }
+
+  return (
+    <>
+      {canGenerate ? (
+        <SecondaryButton type="button" size="compact" disabled={closed} onClick={() => setConfirming(true)}>
+          {generateAssetLabel}
+        </SecondaryButton>
+      ) : (
+        <DisabledPill label={generateAssetLabel} suffix={` for ${asset.name}${cardActionDisabledSuffix}`} compact />
+      )}
+      <SecondaryButton type="button" size="compact" disabled={closed} onClick={() => setUploading((open) => !open)}>
+        {uploadAssetLabel}
+      </SecondaryButton>
+      {canApproveAssetStill(files) ? (
+        <SecondaryButton type="button" size="compact" disabled={closed} aria-label={`Approve ${asset.name}`} onClick={() => void approve()}>
+          Approve
+        </SecondaryButton>
+      ) : null}
+      <OpenFactsBlock blanks={openBlanks} />
+      {message !== "" ? (
+        <p role="status" className="basis-full text-sm text-text">
+          {message}
+        </p>
+      ) : null}
+      {uploading ? (
+        <form className="basis-full flex flex-col gap-2" onSubmit={(event) => void upload(event)}>
+          <input name="file" type="file" accept="image/jpeg,image/png,image/webp" required className="text-sm text-text" />
+          <SecondaryButton type="submit" size="compact">
+            {uploadAssetLabel}
+          </SecondaryButton>
+        </form>
+      ) : null}
+      {confirming ? (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-scrim p-4 backdrop-blur-md" onMouseDown={() => setConfirming(false)}>
+          <div
+            role="dialog"
+            aria-labelledby={titleId}
+            className="flex w-[440px] max-w-full flex-col gap-5 rounded-dialog border border-border bg-raised p-6 shadow-card"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <h2 id={titleId} className="text-base font-bold text-text">
+              {generateAssetLabel}
+            </h2>
+            <p className="text-sm text-text">{generateSheetConfirm}</p>
+            <div className="flex justify-end gap-2">
+              <SecondaryButton type="button" onClick={() => setConfirming(false)}>
+                Cancel
+              </SecondaryButton>
+              <PrimaryButton type="button" onClick={() => void confirmGenerate()}>
+                {generateAssetLabel}
+              </PrimaryButton>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }
 

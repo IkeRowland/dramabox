@@ -16,8 +16,16 @@ import {
 import { ApiError, callerIsSuspended, requireMember } from "../../../../../lib/auth/require-member";
 import type { Episode, Season } from "../../../../../lib/domain/episode";
 import type { AspectRatio } from "../../../../../lib/domain/project";
+import { favoritesForOrganization } from "../../../../../lib/assets/favorites";
+import { preferredSceneNumber, sceneNumbersForAsset } from "../../../../../lib/assets/scene-state";
 import { durationFromTargetSeconds, mergeExists, readTargetSeconds } from "../../../../../lib/projects/episode-card";
 import { createClient } from "../../../../../lib/supabase/server";
+
+function factText(facts: unknown, key: string): string {
+  if (!facts || typeof facts !== "object" || Array.isArray(facts)) return "";
+  const value = (facts as Record<string, unknown>)[key];
+  return typeof value === "string" ? value : "";
+}
 
 function relatedName(
   value: { name: string } | { name: string }[] | null,
@@ -227,7 +235,7 @@ async function ProjectDetails({
     return <ProjectNotFound />;
   }
 
-  const [seasonsLoaded, packsLoaded, assetsLoaded, stylesLoaded] = await Promise.all([
+  const [seasonsLoaded, packsLoaded, assetsLoaded, stylesLoaded, favoritesLoaded] = await Promise.all([
     supabase
       .from("seasons")
       .select(
@@ -243,7 +251,7 @@ async function ProjectDetails({
       .order("id"),
     supabase
       .from("assets")
-      .select("id, kind, name, trashed_at")
+      .select("id, kind, name, trashed_at, prompt, prompt_stale, facts")
       .eq("project_id", projectId)
       .is("deleted_at", null)
       .order("name"),
@@ -253,6 +261,11 @@ async function ProjectDetails({
       .eq("organization_id", member.organizationId)
       .is("retired_at", null)
       .order("position", { ascending: true }),
+    supabase
+      .from("favorites")
+      .select("organization_id, asset_id")
+      .eq("organization_id", member.organizationId)
+      .not("asset_id", "is", null),
   ]);
 
   const styleName = relatedName(row.visual_styles);
@@ -348,19 +361,55 @@ async function ProjectDetails({
   const episodes = current?.episodes ?? [];
   const activeEpisodes = episodes.filter((episode) => episode.trashedAt == null);
   const scriptHref = activeEpisodes[0] ? `/episodes/${activeEpisodes[0].id}/script` : null;
+  const favoriteAssetIds = new Set(
+    favoritesLoaded.error
+      ? []
+      : favoritesForOrganization(
+          (favoritesLoaded.data ?? []).flatMap((row) => {
+            const record = row as { organization_id?: unknown; asset_id?: unknown };
+            if (typeof record.organization_id !== "string" || typeof record.asset_id !== "string") return [];
+            return [{ organizationId: record.organization_id, assetId: record.asset_id }];
+          }),
+          member.organizationId,
+        ).map((row) => row.assetId),
+  );
+  const scripts = seasons.flatMap((season) =>
+    season.episodes.filter((episode) => episode.trashedAt == null).map((episode) => episode.script),
+  );
   const libraryAssets: LibraryAsset[] = [];
   if (!assetsLoaded.error) {
     for (const asset of assetsLoaded.data ?? []) {
-      const record = asset as { id?: unknown; kind?: unknown; name?: unknown; trashed_at?: unknown };
+      const record = asset as {
+        id?: unknown;
+        kind?: unknown;
+        name?: unknown;
+        trashed_at?: unknown;
+        prompt?: unknown;
+        prompt_stale?: unknown;
+        facts?: unknown;
+      };
       if (typeof record.id !== "string" || typeof record.name !== "string" || record.name.trim() === "") {
         continue;
       }
       if (record.kind !== "character" && record.kind !== "scene" && record.kind !== "prop") continue;
+      const location = factText(record.facts, "location");
+      const time = factText(record.facts, "time");
       libraryAssets.push({
         id: record.id,
         name: record.name,
         kind: record.kind,
         trashedAt: typeof record.trashed_at === "string" ? record.trashed_at : null,
+        prompt: typeof record.prompt === "string" ? record.prompt : "",
+        promptStale: record.prompt_stale === true,
+        favorite: favoriteAssetIds.has(record.id),
+        sceneNumber:
+          record.kind === "scene"
+            ? preferredSceneNumber(
+                scripts.flatMap((script) =>
+                  sceneNumbersForAsset(script, { name: record.name as string, location, time }),
+                ),
+              )
+            : null,
       });
     }
   }

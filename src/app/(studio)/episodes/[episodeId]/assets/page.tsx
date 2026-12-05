@@ -4,12 +4,16 @@ import { BlockedRow } from "../../../../../components/studio/BlockedRow";
 import { StudioShell } from "../../../../../components/studio/StudioShell";
 import { stageBlocks } from "../../../../../components/studio/stage-blocks";
 import { SuspendedAccount } from "../../../../../components/studio/SuspendedAccount";
+import { favoritesForOrganization } from "../../../../../lib/assets/favorites";
+import { shownOnEpisode } from "../../../../../lib/assets/library-edit";
 import type { LinkedAsset, OpenBlank, PlaceSummary, SceneSide, SiteSummary } from "../../../../../lib/assets/production";
+import { preferredSceneNumber, sceneNumbersForAsset } from "../../../../../lib/assets/scene-state";
+import type { Fact } from "../../../../../lib/domain/fact";
 import type { ExtractKind } from "../../../../../lib/domain/job";
 import { isStageBlocked } from "../../../../../lib/studio/frame";
 import { createClient } from "../../../../../lib/supabase/server";
 import { EpisodeNotFound } from "../episode-not-found";
-import { loadEpisode } from "../load-episode";
+import { loadEpisode, loadEpisodeFacts } from "../load-episode";
 
 const extractKinds: readonly ExtractKind[] = ["character", "scene", "prop"];
 
@@ -32,6 +36,70 @@ function firstRecord(value: unknown): Record<string, unknown> | null {
   return row as Record<string, unknown>;
 }
 
+function mapSheetFiles(value: unknown): NonNullable<LinkedAsset["files"]> {
+  if (!Array.isArray(value)) return [];
+  const files: Array<{ id: string; role: "front" | "angle" | "still" | "voice_sample"; storagePath: string; approved: boolean; createdAt: string }> = [];
+  for (const row of value) {
+    if (!row || typeof row !== "object") continue;
+    const file = row as {
+      id?: unknown;
+      role?: unknown;
+      storage_path?: unknown;
+      approved?: unknown;
+      created_at?: unknown;
+    };
+    if (file.role !== "front" && file.role !== "angle" && file.role !== "still" && file.role !== "voice_sample") continue;
+    if (typeof file.id !== "string" || typeof file.storage_path !== "string") continue;
+    files.push({
+      id: file.id,
+      role: file.role,
+      storagePath: file.storage_path,
+      approved: file.approved === true,
+      createdAt: typeof file.created_at === "string" ? file.created_at : "",
+    });
+  }
+  files.sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+  return files.map((file) => ({
+    id: file.id,
+    role: file.role,
+    storagePath: file.storagePath,
+    approved: file.approved,
+  }));
+}
+
+function mapCast(rows: unknown, organizationId: string, projectId: string): LinkedAsset[] {
+  if (!Array.isArray(rows)) return [];
+  const cast: LinkedAsset[] = [];
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const asset = row as {
+      id?: unknown;
+      project_id?: unknown;
+      organization_id?: unknown;
+      kind?: unknown;
+      name?: unknown;
+      deleted_at?: unknown;
+      trashed_at?: unknown;
+    };
+    if (asset.organization_id !== organizationId || asset.project_id !== projectId) continue;
+    if (!shownOnEpisode({ deletedAt: asset.deleted_at, trashedAt: asset.trashed_at })) continue;
+    if (!isExtractKind(asset.kind) || typeof asset.id !== "string" || typeof asset.name !== "string") continue;
+    cast.push({
+      id: asset.id,
+      kind: asset.kind,
+      name: asset.name,
+      facts: {},
+      prompt: "",
+    });
+  }
+  cast.sort((left, right) => {
+    if (left.name < right.name) return -1;
+    if (right.name < left.name) return 1;
+    return 0;
+  });
+  return cast;
+}
+
 function mapLinked(rows: unknown, organizationId: string, projectId: string): LinkedAsset[] {
   if (!Array.isArray(rows)) return [];
   const linked: LinkedAsset[] = [];
@@ -40,7 +108,7 @@ function mapLinked(rows: unknown, organizationId: string, projectId: string): Li
     const asset = firstRecord((row as { assets?: unknown }).assets);
     if (!asset) continue;
     if (asset.organization_id !== organizationId || asset.project_id !== projectId) continue;
-    if (asset.deleted_at != null) continue;
+    if (!shownOnEpisode({ deletedAt: asset.deleted_at, trashedAt: asset.trashed_at })) continue;
     if (!isExtractKind(asset.kind) || typeof asset.id !== "string" || typeof asset.name !== "string") continue;
     linked.push({
       id: asset.id,
@@ -48,6 +116,9 @@ function mapLinked(rows: unknown, organizationId: string, projectId: string): Li
       name: asset.name,
       facts: stringFacts(asset.facts),
       prompt: typeof asset.prompt === "string" ? asset.prompt : "",
+      promptStale: asset.prompt_stale === true,
+      sheetApprovedAt: typeof asset.sheet_approved_at === "string" ? asset.sheet_approved_at : null,
+      files: mapSheetFiles(asset.asset_files),
       speechNote: asset.kind === "character" && typeof asset.speech_note === "string" ? asset.speech_note : "",
       speechSample: asset.kind === "character" && typeof asset.speech_sample === "string" ? asset.speech_sample : "",
       placeId: asset.kind === "scene" && typeof asset.place_id === "string" ? asset.place_id : null,
@@ -267,17 +338,52 @@ async function AssetsStage({
   let openPromptIds: string[] = [];
   let openBlanks: OpenBlank[] = [];
   let contradictions: Partial<Record<ExtractKind, string>> = {};
+  let aspectRatio: "16:9" | "9:16" = "16:9";
+  let cast: LinkedAsset[] = [];
+  let seasonFacts: Fact[] = [];
   if (!blocked) {
     const supabase = await createClient();
+    const factsPromise = loadEpisodeFacts(episode.id, episode.organizationId);
+    const project = await supabase
+      .from("projects")
+      .select("aspect_ratio")
+      .eq("id", loaded.season.projectId)
+      .maybeSingle();
+    const ratio = (project.data as { aspect_ratio?: unknown } | null)?.aspect_ratio;
+    if (ratio === "9:16" || ratio === "16:9") aspectRatio = ratio;
     const linked = await supabase
       .from("episode_assets")
       .select(
-        "asset_id, assets(id, project_id, organization_id, kind, name, facts, prompt, deleted_at, place_id, site_id, side, speech_note, speech_sample)",
+        "asset_id, assets(id, project_id, organization_id, kind, name, facts, prompt, prompt_stale, sheet_approved_at, deleted_at, trashed_at, place_id, site_id, side, speech_note, speech_sample, asset_files(id, role, storage_path, approved, created_at))",
       )
       .eq("episode_id", episode.id)
       .eq("organization_id", episode.organizationId);
     if (!linked.error) {
-      assets = mapLinked(linked.data, episode.organizationId, loaded.season.projectId);
+      assets = mapLinked(linked.data, episode.organizationId, loaded.season.projectId).map((asset) => {
+        if (asset.kind !== "scene") return asset;
+        return {
+          ...asset,
+          sceneNumber: preferredSceneNumber(
+            sceneNumbersForAsset(episode.script, {
+              name: asset.name,
+              location: asset.facts.location,
+              time: asset.facts.time,
+            }),
+          ),
+        };
+      });
+    }
+    seasonFacts = await factsPromise;
+    const projectAssets = await supabase
+      .from("assets")
+      .select("id, project_id, organization_id, kind, name, deleted_at, trashed_at")
+      .eq("project_id", loaded.season.projectId)
+      .eq("organization_id", episode.organizationId);
+    if (!projectAssets.error) {
+      const linkedIds = new Set(assets.map((asset) => asset.id));
+      cast = mapCast(projectAssets.data, episode.organizationId, loaded.season.projectId).filter(
+        (asset) => !linkedIds.has(asset.id),
+      );
     }
     const jobs = await supabase
       .from("jobs")
@@ -315,6 +421,24 @@ async function AssetsStage({
     if (!siteRows.error) {
       sites = mapSites(siteRows.data, episode.organizationId, loaded.season.projectId);
     }
+    const favoriteRows = await supabase
+      .from("favorites")
+      .select("organization_id, asset_id")
+      .eq("organization_id", episode.organizationId)
+      .not("asset_id", "is", null);
+    if (!favoriteRows.error) {
+      const favoriteIds = new Set(
+        favoritesForOrganization(
+          (favoriteRows.data ?? []).flatMap((row) => {
+            const record = row as { organization_id?: unknown; asset_id?: unknown };
+            if (typeof record.organization_id !== "string" || typeof record.asset_id !== "string") return [];
+            return [{ organizationId: record.organization_id, assetId: record.asset_id }];
+          }),
+          episode.organizationId,
+        ).map((row) => row.assetId),
+      );
+      assets = assets.map((asset) => ({ ...asset, favorite: favoriteIds.has(asset.id) }));
+    }
     if (assets.length > 0) {
       const blankRows = await supabase
         .from("asset_blanks")
@@ -346,6 +470,9 @@ async function AssetsStage({
         places={places}
         sites={sites}
         openBlanks={openBlanks}
+        aspectRatio={aspectRatio}
+        cast={cast}
+        seasonFacts={seasonFacts}
       >
         {blocked ? (
           <BlockedRow

@@ -77,6 +77,7 @@ export type ExistingAsset = {
   name: string;
   facts: Record<string, string>;
   deletedAt?: string | null;
+  trashedAt?: string | null;
 };
 
 export type ExtractWrite = {
@@ -111,6 +112,17 @@ function collapseSpace(value: string): string {
 
 export function sceneMatchKey(location: string, time: string): string {
   return `${collapseSpace(location)}\n${collapseSpace(time)}`;
+}
+
+export function nearNameKey(raw: string): string {
+  return collapseSpace(canonicalName(raw));
+}
+
+export function unbindEpisodeAsset(link: { episodeId: string; assetId: string }): {
+  removedEpisodeId: string;
+  keptAssetId: string;
+} {
+  return { removedEpisodeId: link.episodeId, keptAssetId: link.assetId };
 }
 
 function headingToken(location: string): string {
@@ -329,10 +341,16 @@ export function parseExtractBlocks(kind: ExtractKind, outputText: string): Extra
   return collapsed.slice(0, 3);
 }
 
+function activeRow(asset: ExistingAsset): boolean {
+  return asset.deletedAt == null && asset.trashedAt == null;
+}
+
 function activeMatch(existing: readonly ExistingAsset[], kind: ExtractKind, name: string): ExistingAsset | null {
+  const key = nearNameKey(name);
+  if (key === "") return null;
   return (
     existing.find(
-      (asset) => asset.kind === kind && asset.deletedAt == null && asset.name === name,
+      (asset) => asset.kind === kind && activeRow(asset) && nearNameKey(asset.name) === key,
     ) ?? null
   );
 }
@@ -341,7 +359,7 @@ function sceneMatch(existing: readonly ExistingAsset[], location: string, time: 
   const key = sceneMatchKey(location, time);
   return (
     existing.find((asset) => {
-      if (asset.kind !== "scene" || asset.deletedAt != null) return false;
+      if (asset.kind !== "scene" || !activeRow(asset)) return false;
       return sceneMatchKey(asset.facts.location ?? "", asset.facts.time ?? "") === key;
     }) ?? null
   );

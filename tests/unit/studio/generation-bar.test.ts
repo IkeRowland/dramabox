@@ -15,7 +15,11 @@ const models = {
   video: { draft: null, final: null },
 };
 
-function bar(planLabel: "Monthly" | "Annual" | "No plan", grokKeySaved: boolean): string {
+function bar(
+  planLabel: "Monthly" | "Annual" | "No plan",
+  grokKeySaved: boolean,
+  grokBalanceUsd: number | null = grokKeySaved ? 4.5 : null,
+): string {
   return renderToStaticMarkup(
     createElement(StudioTopBar, {
       projectId: "project-1",
@@ -30,28 +34,35 @@ function bar(planLabel: "Monthly" | "Annual" | "No plan", grokKeySaved: boolean)
       models,
       planLabel,
       grokKeySaved,
+      grokBalanceUsd,
     }),
   );
 }
 
-test("the top bar names the plan and the Grok key and shows no credit balance", () => {
+test("the top bar names the plan and the Grok account balance", () => {
   const missing = bar("No plan", false);
   expect(missing).toContain("No plan");
   expect(missing).toContain(`href="${planSettingsHref}"`);
   expect(missing).toContain("Add a Grok key");
   expect(missing).toContain(`href="${grokKeySettingsHref}"`);
   expect(missing).not.toContain("Grok key saved");
+  expect(missing).not.toContain("Grok Bal:");
   expect(missing).not.toMatch(/credit/i);
 
   const monthly = bar("Monthly", true);
   expect(monthly).toContain("Monthly");
-  expect(monthly).toContain("Grok key saved");
+  expect(monthly).toContain("Grok Bal: $4.50");
+  expect(monthly).not.toContain("Grok key saved");
   expect(monthly).not.toContain("No plan");
   expect(monthly).not.toContain("Add a Grok key");
   expect(monthly).not.toMatch(/credit/i);
 
+  const unknown = bar("Monthly", true, null);
+  expect(unknown).toContain("Grok Bal: —");
+
   const annual = bar("Annual", true);
   expect(annual).toContain("Annual");
+  expect(annual).toContain("Grok Bal: $4.50");
   expect(annual).not.toMatch(/credit/i);
 });
 
@@ -63,6 +74,8 @@ test("the shell reads the subscription and the Grok key suffix", () => {
   expect(shell).toContain("readOrganizationGrokKeyStatus");
   expect(shell).toContain("planLabel");
   expect(shell).toContain("grokKeySaved");
+  expect(shell).toContain("readOrganizationGrokBalance");
+  expect(shell).toContain("grokBalanceUsd");
   expect(shell).not.toContain("creditLine");
   expect(shell).not.toContain("ledger_entries");
   expect(key).toContain("secret_suffix");
