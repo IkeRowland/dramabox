@@ -3,9 +3,9 @@ import { stageBlocks } from "../../../src/components/studio/stage-blocks";
 
 test("blocked stages name the missing prerequisite and the path back", () => {
   expect(stageBlocks.rewrite).toEqual({
-    reason: "Raw content is empty. Rewrite stays closed until raw content exists.",
-    linkLabel: "Back to raw content",
-    path: "/raw",
+    reason: "Rewrite stays on the script.",
+    linkLabel: "Back to script",
+    path: "/script",
   });
   expect(stageBlocks.assets).toEqual({
     reason: "The script is not locked. Asset production comes after a locked script.",

@@ -18,11 +18,13 @@ export function GrokBalanceLabel({
   initialUsd: number | null;
   variant: "studio" | "settings";
 }) {
-  const [usd, setUsd] = useState(initialUsd);
-
-  useEffect(() => {
-    setUsd(initialUsd);
-  }, [initialUsd]);
+  const [polledUsd, setPolledUsd] = useState<number | null>(null);
+  const [polledFor, setPolledFor] = useState(initialUsd);
+  if (polledFor !== initialUsd) {
+    setPolledFor(initialUsd);
+    setPolledUsd(null);
+  }
+  const usd = polledUsd ?? initialUsd;
 
   useEffect(() => {
     let stopped = false;
@@ -35,7 +37,7 @@ export function GrokBalanceLabel({
         const body: unknown = await response.json();
         if (stopped || !body || typeof body !== "object" || !("usd" in body)) return;
         const next = finiteUsd((body as { usd: unknown }).usd);
-        if (next !== null) setUsd(next);
+        if (next !== null) setPolledUsd(next);
       } catch {
         return;
       }

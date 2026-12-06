@@ -7,7 +7,8 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => undefined }),
 }));
 
-import { MergeExport } from "../../../src/components/merge/MergeExport";
+import { markDoneDisabledReason, MergeExport } from "../../../src/components/merge/MergeExport";
+import { episodeReadyToFinish, type DoneShot } from "../../../src/lib/shots/done";
 import { stageBlocks } from "../../../src/components/studio/stage-blocks";
 import {
   clearSelectionLabel,
@@ -63,9 +64,27 @@ test("empty merge keeps the film well, the shot grid, and a disabled merge", () 
   const markDone = html.match(/<button[^>]*data-action="mark-done"[^>]*>/)?.[0] ?? "";
   const clear = html.match(/<button[^>]*data-action="clear-selection"[^>]*>/)?.[0] ?? "";
   const merge = html.match(/<button[^>]*data-action="merge-selected"[^>]*>/)?.[0] ?? "";
-  expect(hasDisabledAttribute(markDone)).toBe(false);
+  expect(hasDisabledAttribute(markDone)).toBe(true);
+  expect(html).toContain("Mark done stays closed until the film can be finished.");
   expect(hasDisabledAttribute(clear)).toBe(false);
   expect(hasDisabledAttribute(merge)).toBe(true);
+});
+
+test("mark done stays disabled when the episode is not ready to finish", () => {
+  const shots: DoneShot[] = [
+    {
+      id: "shot-1",
+      videoOutput: null,
+      lines: [{ id: "line-1", delivery: "on_camera", speechOutput: null }],
+    },
+  ];
+  expect(episodeReadyToFinish(shots)).toBe(false);
+  const html = renderToStaticMarkup(createElement(MergeExport, { shots }));
+  const markDone = html.match(/<button[^>]*data-action="mark-done"[^>]*>/)?.[0] ?? "";
+  expect(hasDisabledAttribute(markDone)).toBe(true);
+  expect(html).toContain(markDoneDisabledReason(shots));
+  expect(html).toContain("An on-camera shot has no clip.");
+  expect(html).not.toContain("api.x.ai");
 });
 
 function hasDisabledAttribute(tag: string): boolean {

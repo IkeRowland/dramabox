@@ -16,7 +16,7 @@ function baseHint(providerId: string): string | null {
   if (providerId === "openai") return "OpenAI API, or a compatible base URL.";
   if (providerId === "grok") return "An OpenAI-compatible base URL is allowed.";
   if (providerId === "muapi") {
-    return "A production key is not used while an organization is spending sandbox credits.";
+    return "Generation uses the organization's Grok key. This credential is not used for a member's job.";
   }
   return null;
 }

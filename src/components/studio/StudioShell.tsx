@@ -9,6 +9,7 @@ import {
   studioCountLine,
   type FrameStagePath,
 } from "../../lib/studio/frame";
+import { readEpisodeCastKinds } from "../../lib/studio/episode-cast";
 import { studioPlanLabel, type StudioPlanLabel } from "../../lib/jobs/generation-gate";
 import { liveGenerationPausedMessage } from "../../lib/jobs/live-enqueue";
 import { readOpenPlanGrant, readOwnSubscription } from "../../lib/billing/store";
@@ -194,7 +195,7 @@ export async function StudioShell({
   children: ReactNode;
 }) {
   const supabase = await createClient();
-  const [jobsRead, episodeCountRead, boundaryRead, maxPositionRead, routeRead, pauseRead, planLabel, grokKey] =
+  const [jobsRead, episodeCountRead, boundaryRead, maxPositionRead, routeRead, pauseRead, castKinds, planLabel, grokKey] =
     await Promise.all([
     supabase
       .from("jobs")
@@ -227,6 +228,7 @@ export async function StudioShell({
       .from("task_routes")
       .select("stage, tier, model_catalog!task_routes_model_id_fkey(display_name, retired_at)"),
     supabase.rpc("live_generation_paused"),
+    readEpisodeCastKinds(supabase, episode.id, episode.organizationId),
     readPlanLabel(episode.organizationId),
     readOrganizationGrokKeyStatus(episode.organizationId),
   ]);
@@ -300,6 +302,8 @@ export async function StudioShell({
           rawText={episode.rawText}
           scriptLockedAt={episode.scriptLockedAt}
           status={episode.status}
+          hasCharacter={castKinds.hasCharacter}
+          hasScene={castKinds.hasScene}
         />
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto p-5">{children}</main>
       </div>

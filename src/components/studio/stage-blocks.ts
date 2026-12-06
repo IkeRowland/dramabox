@@ -6,9 +6,9 @@ export type StageBlock = {
 
 export const stageBlocks = {
   rewrite: {
-    reason: "Raw content is empty. Rewrite stays closed until raw content exists.",
-    linkLabel: "Back to raw content",
-    path: "/raw",
+    reason: "Rewrite stays on the script.",
+    linkLabel: "Back to script",
+    path: "/script",
   },
   assets: {
     reason: "The script is not locked. Asset production comes after a locked script.",

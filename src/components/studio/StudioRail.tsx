@@ -78,15 +78,19 @@ export function StudioRail({
   rawText,
   scriptLockedAt,
   status,
+  hasCharacter = false,
+  hasScene = false,
 }: {
   episodeId: string;
   stagePath: FrameStagePath;
   rawText: string;
   scriptLockedAt: string | null;
   status: Episode["status"];
+  hasCharacter?: boolean;
+  hasScene?: boolean;
 }) {
   const collapsed = useSyncExternalStore(subscribe, collapsedSnapshot, collapsedOnServer);
-  const episode = { rawText, scriptLockedAt, status };
+  const episode = { rawText, scriptLockedAt, status, hasCharacter, hasScene };
   const groups = railGroups(railRows(episodeId, stagePath, episode));
   const segments = progressSegments(stagePath, episode);
 

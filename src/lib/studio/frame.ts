@@ -6,6 +6,8 @@ export type FrameEpisode = {
   rawText: string;
   scriptLockedAt: string | null;
   status: "draft" | "locked" | "done";
+  hasCharacter?: boolean;
+  hasScene?: boolean;
 };
 
 export type RailStageId = "script" | "assets" | "shots" | "merge";
@@ -100,11 +102,15 @@ export function isStageComplete(id: RailStageId, episode: FrameEpisode): boolean
   return false;
 }
 
+export function videoProductionReady(episode: FrameEpisode): boolean {
+  return episode.scriptLockedAt !== null && episode.hasCharacter === true && episode.hasScene === true;
+}
+
 export function isStageBlocked(id: RailStageId, episode: FrameEpisode): boolean {
   if (episode.status === "done") return false;
   if (id === "script") return false;
   if (id === "assets") return episode.scriptLockedAt === null;
-  if (id === "shots") return !isStageComplete("assets", episode);
+  if (id === "shots") return !videoProductionReady(episode);
   return !isStageComplete("shots", episode);
 }
 

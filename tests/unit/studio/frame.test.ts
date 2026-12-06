@@ -19,6 +19,7 @@ import {
   sandboxPillLabel,
   stageLine,
   studioCountLine,
+  videoProductionReady,
   writeRailCollapsed,
   type FrameEpisode,
 } from "../../../src/lib/studio/frame";
@@ -92,6 +93,22 @@ test("raw text does not complete the script, and the script row stays current", 
   expect(stageLine("/raw")).toBe("Stage · Script");
   expect(phaseLabel("/script")).toBe("Script");
   expect(progressSegments("/script", drafted)[0]).toMatchObject({ label: "Script", state: "current" });
+});
+
+test("a locked script with a character and a scene leaves video production unblocked", () => {
+  const ready: FrameEpisode = {
+    ...locked,
+    hasCharacter: true,
+    hasScene: true,
+  };
+  const rows = railRows("ep-1", "/shots", ready);
+  expect(videoProductionReady(ready)).toBe(true);
+  expect(videoProductionReady(locked)).toBe(false);
+  expect(rows.find((row) => row.id === "shots")?.marker).not.toBe("blocked");
+  expect(rows.find((row) => row.id === "assets")?.marker).not.toBe("complete");
+  expect(rows.find((row) => row.id === "merge")?.marker).toBe("blocked");
+  expect(ready.status).toBe("locked");
+  expect(rows.map((row) => row.label)).not.toContain("Lip-sync");
 });
 
 test("a locked script fills the script step and moves current to asset production", () => {
