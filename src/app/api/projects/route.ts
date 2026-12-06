@@ -11,7 +11,7 @@ import { gateSourceCreate } from "../../../lib/projects/source-text";
 import { settleProjectScriptJob, startProjectScriptJob } from "../../../lib/script/run-project-scripts";
 import { createClient } from "../../../lib/supabase/server";
 
-export const maxDuration = 800;
+export const maxDuration = 300;
 
 const createProjectSchema = z.strictObject({
   name: z.string().trim().min(1),

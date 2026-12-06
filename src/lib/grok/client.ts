@@ -180,8 +180,8 @@ export function patchFromGrok(result: GrokCall): GrokJobPatch {
   };
 }
 
-/** grok-4.7 reasons before it writes. The Responses guide waits 15 minutes; stay inside the route limit. */
-export const scriptGrokTimeoutMs = 720_000;
+/** grok-4.7 reasons before it writes. Hobby functions stop at 300s, so the call must end with time left to save. */
+export const scriptGrokTimeoutMs = 270_000;
 
 export function grokText(
   secret: string,

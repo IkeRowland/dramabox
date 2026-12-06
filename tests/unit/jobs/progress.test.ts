@@ -12,7 +12,7 @@ describe("generation wait", () => {
       expectedMs: expectedGenerationMs("rewrite"),
     });
     expect(wait.percent).toBe(0);
-    expect(wait.remainingLabel).toBe("About 12 minutes left");
+    expect(wait.remainingLabel).toBe("About 4 minutes 30 seconds left");
   });
 
   it("moves halfway through a picture", () => {
@@ -35,8 +35,8 @@ describe("generation wait", () => {
       completed: 1,
       total: 2,
     });
-    expect(wait.percent).toBe(52);
-    expect(wait.remainingLabel).toBe("About 11 minutes 30 seconds left");
+    expect(wait.percent).toBe(56);
+    expect(wait.remainingLabel).toBe("About 4 minutes left");
   });
 
   it("says it is finishing when the first episode runs past the whole estimate", () => {

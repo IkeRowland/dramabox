@@ -109,7 +109,7 @@ test("the column has no skip, length, beat, or facts, and the rewrite prompt nam
   expect(refused).toBe(false);
   expect(untouched).toBe("kept");
 
-  expect(scriptGrokTimeoutMs).toBe(720000);
+  expect(scriptGrokTimeoutMs).toBe(270000);
   const spawn = readFileSync("src/lib/jobs/spawn-submit.ts", "utf8");
   expect(spawn).toContain("scriptGrokTimeoutMs");
   expect(spawn).toContain('job.stage === "rewrite"');

@@ -12,7 +12,7 @@ import { settleProjectScriptJob } from "../../../../../lib/script/run-project-sc
 import { createAdminClient } from "../../../../../lib/supabase/admin";
 import { createClient } from "../../../../../lib/supabase/server";
 
-export const maxDuration = 800;
+export const maxDuration = 300;
 
 const continueSchema = z.strictObject({
   jobId: z.uuid(),
