@@ -2,7 +2,7 @@ import { expect, test, vi } from "vitest";
 import { scriptGrokTimeoutMs, type GrokCall } from "../../../src/lib/grok/client";
 import { gateUploadedSource } from "../../../src/lib/projects/extract-source";
 import { gateSourceCreate } from "../../../src/lib/projects/source-text";
-import { episodePlanPrompt } from "../../../src/lib/script/professional-prompt";
+import { episodePlanPrompt, singleEpisodeMaxChars } from "../../../src/lib/script/professional-prompt";
 import { emptyProjectScriptJob } from "../../../src/lib/script/project-script-job";
 import {
   planUnreadableMessage,
@@ -105,8 +105,90 @@ test("a refused plan does not call create_project", async () => {
   expect(create_project).not.toHaveBeenCalled();
 });
 
-test("an unreadable plan saves no script", async () => {
+test("a short story with no episode headings is one episode and does not request a plan", async () => {
   const source = "The train leaves at dusk. Nobody speaks.";
+  const prompts: string[] = [];
+  const added: string[] = [];
+  const result = await writeProjectScripts(
+    {
+      sourceText: source,
+      seasonId: "season-1",
+      worldRules: "",
+      packBody: null,
+      episodes: [{ id: "ep-1", position: 1, script: "", rawText: "", title: "Episode 1" }],
+      job: emptyProjectScriptJob("project-1"),
+    },
+    writerDeps(
+      async (_secret, prompt) => {
+        prompts.push(prompt);
+        return readableCall();
+      },
+      {
+        addEpisode: async (seasonId) => {
+          added.push(seasonId);
+          return "ep-2";
+        },
+      },
+    ),
+  );
+  expect(result).toEqual({ ok: true, titles: ["Episode 1"] });
+  expect(prompts).toHaveLength(1);
+  expect(prompts[0]).toContain(source);
+  expect(prompts.some((prompt) => prompt === episodePlanPrompt(source))).toBe(false);
+  expect(added).toEqual([]);
+});
+
+test("a short story keeps one episode when an earlier plan stored several slices", async () => {
+  const source = "The train leaves at dusk. Nobody speaks.";
+  const prompts: string[] = [];
+  const added: string[] = [];
+  const result = await writeProjectScripts(
+    {
+      sourceText: source,
+      seasonId: "season-1",
+      worldRules: "",
+      packBody: null,
+      episodes: [
+        { id: "ep-1", position: 1, script: "", rawText: "", title: "Episode 1" },
+        { id: "ep-2", position: 2, script: "", rawText: "slice", title: "Two" },
+      ],
+      job: {
+        kind: "project-scripts",
+        projectId: "project-1",
+        episodeIndex: 1,
+        episodeCount: 2,
+        slices: [
+          { episodeId: "ep-1", title: "One", start: 0, end: 4 },
+          { episodeId: "ep-2", title: "Two", start: 4, end: 8 },
+        ],
+      },
+    },
+    writerDeps(
+      async (_secret, prompt) => {
+        prompts.push(prompt);
+        return readableCall();
+      },
+      {
+        addEpisode: async (seasonId) => {
+          added.push(seasonId);
+          return "ep-3";
+        },
+      },
+    ),
+  );
+  expect(result).toEqual({ ok: true, titles: ["Episode 1"] });
+  expect(prompts).toHaveLength(1);
+  expect(prompts[0]).toContain(source);
+  expect(added).toEqual([]);
+});
+
+function novelSource(seed: string): string {
+  const unit = `${seed}\n`;
+  return unit.repeat(Math.ceil((singleEpisodeMaxChars + 1) / unit.length));
+}
+
+test("an unreadable plan saves no script", async () => {
+  const source = novelSource("The train leaves at dusk. Nobody speaks.");
   const scripts: string[] = [];
   const prompts: string[] = [];
   const result = await writeProjectScripts(
@@ -146,7 +228,7 @@ test("more than 40 planned episodes fails before a script is saved", async () =>
   }));
   const result = await writeProjectScripts(
     {
-      sourceText: "One long night.",
+      sourceText: novelSource("One long night."),
       seasonId: "season-1",
       worldRules: "",
       packBody: null,
@@ -170,7 +252,7 @@ test("more than 40 planned episodes fails before a script is saved", async () =>
 });
 
 test("stored slices fill only an empty script and do not request a plan", async () => {
-  const source = "abcdefghij";
+  const source = `abcdefghij${"x".repeat(singleEpisodeMaxChars)}`;
   const prompts: string[] = [];
   const added: string[] = [];
   const scripts: string[] = [];

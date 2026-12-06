@@ -8,6 +8,7 @@ import {
   parseEpisodePlan,
   parseProfessionalScript,
   professionalScriptPrompt,
+  sourceFitsOneEpisode,
   splitMarkedSource,
 } from "./professional-prompt";
 import { type ProjectScriptJobState, type StoredScriptSlice } from "./project-script-job";
@@ -86,6 +87,27 @@ async function resolveSlices(
   deps: WriteProjectScriptsDeps,
   secretFor: () => Promise<string | null>,
 ): Promise<{ ok: true; slices: ResolvedSlice[] } | { ok: false; message: string }> {
+  const marked = splitMarkedSource(source);
+  if (marked) {
+    if (marked.length > maxEpisodes) return { ok: false, message: tooManyEpisodesMessage };
+    if (stored.length > 0) {
+      return {
+        ok: true,
+        slices: stored.map((slice) => ({
+          title: slice.title,
+          text: source.slice(slice.start, slice.end),
+          start: slice.start,
+          end: slice.end,
+        })),
+      };
+    }
+    return { ok: true, slices: bounds(source, marked) };
+  }
+
+  if (sourceFitsOneEpisode(source)) {
+    return { ok: true, slices: bounds(source, [{ title: "Episode 1", text: source }]) };
+  }
+
   if (stored.length > 0) {
     if (stored.length > maxEpisodes) return { ok: false, message: tooManyEpisodesMessage };
     return {
@@ -97,12 +119,6 @@ async function resolveSlices(
         end: slice.end,
       })),
     };
-  }
-
-  const marked = splitMarkedSource(source);
-  if (marked) {
-    if (marked.length > maxEpisodes) return { ok: false, message: tooManyEpisodesMessage };
-    return { ok: true, slices: bounds(source, marked) };
   }
 
   const filled = episodes.filter((episode) => episode.rawText.trim() !== "");
@@ -167,7 +183,9 @@ export async function writeProjectScripts(
 
   const live = [...input.episodes].sort((left, right) => left.position - right.position);
   const chosen: ProjectScriptEpisode[] = [];
-  if (input.job.slices.length > 0) {
+  const storedMatches =
+    input.job.slices.length > 0 && input.job.slices.length === resolved.slices.length;
+  if (storedMatches) {
     const byId = new Map(live.map((episode) => [episode.id, episode]));
     for (const slice of input.job.slices) {
       const episode = byId.get(slice.episodeId);

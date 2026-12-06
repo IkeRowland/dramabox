@@ -75,9 +75,10 @@ test("the plan prompt asks for unique slices and keeps chapter breaks", () => {
   const prompt = episodePlanPrompt("Dawn at the gate.");
   expect(prompt).toContain('{"episodes":[{"title":"...","start":"...","end":"..."}]}');
   expect(prompt).toContain("exact substrings copied from the source, long enough to occur once");
-  expect(prompt).toContain("Split only where the source changes place, day, or dramatic question.");
+  expect(prompt).toContain("This source is a novel.");
+  expect(prompt).toContain("Do not start a new episode only because the room changes.");
   expect(prompt).toContain("Keep the source's own chapter breaks when they exist.");
-  expect(prompt).toContain("at least one episode and at most 40");
+  expect(prompt).toContain("at least two episodes and at most 40");
   expect(prompt.endsWith("Source:\nDawn at the gate.")).toBe(true);
 });
 

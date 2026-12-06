@@ -29,6 +29,9 @@ const storyRuleInstruction =
 
 const maxEpisodes = 40;
 
+/** A source this long, with no episode headings, is one short story and stays one episode. A longer source is a novel and can be split. */
+export const singleEpisodeMaxChars = 40_000;
+
 const factKinds = ["motive", "wardrobe", "prop", "event"] as const;
 
 export type ProfessionalScriptContext = {
@@ -186,13 +189,20 @@ export function splitMarkedSource(source: string): ScriptSlice[] | null {
   });
 }
 
+export function sourceFitsOneEpisode(source: string): boolean {
+  const length = source.trim().length;
+  return length > 0 && length <= singleEpisodeMaxChars;
+}
+
 export function episodePlanPrompt(source: string): string {
   return [
     'Return JSON only: {"episodes":[{"title":"...","start":"...","end":"..."}]}.',
     "start and end are exact substrings copied from the source, long enough to occur once.",
-    "Split only where the source changes place, day, or dramatic question.",
+    "This source is a novel. Give each episode a stretch of the story, about the length of a short story, not a single scene.",
+    "Split at a chapter break, a new day, or a new dramatic question.",
+    "Do not start a new episode only because the room changes.",
     "Keep the source's own chapter breaks when they exist.",
-    `Return at least one episode and at most ${maxEpisodes}.`,
+    `Return at least two episodes and at most ${maxEpisodes}.`,
     "",
     "Source:",
     source,
