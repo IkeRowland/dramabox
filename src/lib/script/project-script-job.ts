@@ -1,4 +1,5 @@
 import { scriptGrokTimeoutMs } from "../grok/client";
+import type { GrokStreamPhase } from "../grok/response-stream";
 
 export const projectScriptKind = "project-scripts";
 
@@ -23,6 +24,7 @@ export type ProjectScriptJobState = {
   episodeIndex: number;
   episodeCount: number;
   slices: StoredScriptSlice[];
+  grok: GrokStreamPhase | null;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -51,6 +53,7 @@ export function emptyProjectScriptJob(projectId: string): ProjectScriptJobState 
     episodeIndex: 1,
     episodeCount: 1,
     slices: [],
+    grok: null,
   };
 }
 
@@ -75,12 +78,14 @@ export function parseProjectScriptJob(
     if (!slice) return null;
     slices.push(slice);
   }
+  const grok = payload.grok === "thinking" || payload.grok === "writing" ? payload.grok : null;
   return {
     kind: projectScriptKind,
     projectId,
     episodeIndex: payload.episodeIndex,
     episodeCount: payload.episodeCount,
     slices,
+    grok,
   };
 }
 

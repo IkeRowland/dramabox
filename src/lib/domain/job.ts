@@ -25,6 +25,7 @@ export interface Job {
   failureReason: string | null;
   providerBilled: boolean;
   createdAt?: string;
+  grokPhase?: "thinking" | "writing" | null;
 }
 
 export interface LedgerEntry {

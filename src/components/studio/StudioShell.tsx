@@ -18,6 +18,7 @@ import {
   readOrganizationGrokKeyStatus,
 } from "../../lib/organizations/grok-key";
 import { studioModelNames, type StudioRouteName } from "../../lib/models/rules";
+import { grokPhaseFromOutput } from "../../lib/grok/response-stream";
 import { createClient } from "../../lib/supabase/server";
 import { JobRefresh } from "./JobRefresh";
 import { SeasonEnding } from "./SeasonEnding";
@@ -66,6 +67,7 @@ type JobRow = {
   extract_kind: string | null;
   asset_id: unknown;
   created_at: string;
+  output_text?: string | null;
 };
 
 function isJobStage(value: string): value is JobStage {
@@ -179,6 +181,7 @@ function mapJobs(rows: JobRow[]): Job[] | null {
       failureReason: row.failure_reason,
       providerBilled: row.provider_billed,
       createdAt: row.created_at,
+      grokPhase: grokPhaseFromOutput(typeof row.output_text === "string" ? row.output_text : null),
     });
   }
   return jobs;
@@ -201,7 +204,7 @@ export async function StudioShell({
     supabase
       .from("jobs")
       .select(
-        "id, organization_id, episode_id, shot_id, stage, status, muapi_request_id, amount_usd, credit_charge, balance_kind, output_path, failure_code, failure_reason, provider_billed, extract_kind, asset_id, created_at",
+        "id, organization_id, episode_id, shot_id, stage, status, muapi_request_id, amount_usd, credit_charge, balance_kind, output_path, output_text, failure_code, failure_reason, provider_billed, extract_kind, asset_id, created_at",
       )
       .eq("episode_id", episode.id)
       .eq("organization_id", episode.organizationId)

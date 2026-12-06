@@ -1,3 +1,10 @@
+import {
+  emptyResponseStream,
+  noteResponseEvent,
+  parseSseFrames,
+  type GrokStreamPhase,
+} from "./response-stream";
+
 export const XAI_API_BASE = "https://api.x.ai/v1";
 
 export const grokTextModel = "grok-4.7";
@@ -49,10 +56,11 @@ function readUsage(payload: unknown): unknown | null {
 }
 
 function readText(payload: unknown): string | null {
-  if (!isRecord(payload) || !Array.isArray(payload.output)) return null;
+  const direct = isRecord(payload) && typeof payload.output_text === "string" ? payload.output_text.trim() : "";
+  if (!isRecord(payload) || !Array.isArray(payload.output)) return direct === "" ? null : direct;
   const parts: string[] = [];
   for (const item of payload.output) {
-    if (!isRecord(item)) continue;
+    if (!isRecord(item) || item.type === "reasoning") continue;
     if (typeof item.content === "string" && item.content.trim() !== "") parts.push(item.content);
     if (!Array.isArray(item.content)) continue;
     for (const block of item.content) {
@@ -60,7 +68,8 @@ function readText(payload: unknown): string | null {
       parts.push(block.text);
     }
   }
-  const text = parts.join("").trim();
+  const fromItems = parts.join("").trim();
+  const text = fromItems !== "" ? fromItems : direct;
   return text === "" ? null : text;
 }
 
@@ -171,7 +180,8 @@ export function patchFromGrok(result: GrokCall): GrokJobPatch {
   };
 }
 
-export const scriptGrokTimeoutMs = 180_000;
+/** grok-4.7 reasons before it writes. The Responses guide waits 15 minutes; stay inside the route limit. */
+export const scriptGrokTimeoutMs = 720_000;
 
 export function grokText(
   secret: string,
@@ -188,6 +198,96 @@ export function grokText(
     fetchImpl,
     timeoutMs,
   );
+}
+
+function failedText(message: string): GrokCall {
+  return { ok: false, modelId: grokTextModel, usage: null, output: null, message };
+}
+
+async function reportPhase(
+  state: { phase: GrokStreamPhase | null },
+  reported: GrokStreamPhase | null,
+  onPhase: (phase: GrokStreamPhase) => Promise<void>,
+): Promise<GrokStreamPhase | null> {
+  if (state.phase === null || state.phase === reported) return reported;
+  await onPhase(state.phase);
+  return state.phase;
+}
+
+/** Stream a script write. `response.completed` is the finish signal. The timeout only stops a dead connection. */
+export async function grokTextStream(
+  secret: string,
+  prompt: string,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
+  onPhase: (phase: GrokStreamPhase) => Promise<void>,
+): Promise<GrokCall> {
+  let response: Response;
+  try {
+    response = await fetchImpl(`${XAI_API_BASE}/responses`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${secret}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ model: grokTextModel, input: prompt, stream: true }),
+      redirect: "manual",
+      cache: "no-store",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch {
+    return failedText(grokRequestFailedMessage);
+  }
+  if (response.status === 401 || response.status === 403) {
+    await response.body?.cancel().catch(() => undefined);
+    return failedText(rejectedGrokKeyJobMessage);
+  }
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    return failedText(grokRequestFailedMessage);
+  }
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.includes("text/event-stream")) {
+    try {
+      const payload: unknown = await response.json();
+      const output = readText(payload);
+      return output === null
+        ? failedText(grokRequestFailedMessage)
+        : { ok: true, output, modelId: grokTextModel, usage: readUsage(payload) };
+    } catch {
+      return failedText(grokRequestFailedMessage);
+    }
+  }
+  if (!response.body) return failedText(grokRequestFailedMessage);
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  let state = emptyResponseStream();
+  let reported: GrokStreamPhase | null = null;
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      pending += decoder.decode(chunk.value, { stream: !chunk.done });
+      const parsed = parseSseFrames(pending);
+      pending = parsed.rest;
+      for (const frame of parsed.frames) {
+        state = noteResponseEvent(state, frame);
+        reported = await reportPhase(state, reported, onPhase);
+      }
+      if (chunk.done) break;
+    }
+  } catch {
+    return failedText(grokRequestFailedMessage);
+  }
+  if (pending.trim() !== "") {
+    const flushed = parseSseFrames(`${pending}\n\n`);
+    for (const frame of flushed.frames) {
+      state = noteResponseEvent(state, frame);
+      reported = await reportPhase(state, reported, onPhase);
+    }
+  }
+  if (state.output === null) return failedText(grokRequestFailedMessage);
+  return { ok: true, output: state.output, modelId: grokTextModel, usage: null };
 }
 
 export function grokImage(secret: string, prompt: string, fetchImpl: typeof fetch = fetch): Promise<GrokCall> {

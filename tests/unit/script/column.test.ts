@@ -116,6 +116,8 @@ test("rewrite phases show one running sentence, Rewrite, or Recover", () => {
     }),
   );
   expect(running).toContain(rewriteRunningStatus);
+  expect(running).toContain("Waiting for Grok.");
+  expect(running).not.toContain("minutes left");
   const runningRewrite = buttonMarkup(running, "rewrite");
   expect(withoutClass(runningRewrite)).toContain("disabled");
   expect(runningRewrite).toContain(scriptActionDisabledSuffix);

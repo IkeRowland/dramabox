@@ -1,4 +1,5 @@
-import { grokText, scriptGrokTimeoutMs } from "../grok/client";
+import { grokText, grokTextStream, scriptGrokTimeoutMs, type GrokCall } from "../grok/client";
+import type { GrokStreamPhase } from "../grok/response-stream";
 import { grokKeyRequiredMessage } from "../jobs/generation-gate";
 import { blankSourceMessage } from "../projects/source-text";
 import type { ScriptFactLine, ScriptSlice } from "./professional-prompt";
@@ -32,6 +33,7 @@ export type ProjectScriptEpisode = {
 
 export type WriteProjectScriptsDeps = {
   grokText: typeof grokText;
+  streamText?: typeof grokTextStream;
   openKey: () => Promise<{ ok: true; secret: string } | { ok: false }>;
   addEpisode: (seasonId: string) => Promise<string | null>;
   saveEpisode: (
@@ -78,6 +80,16 @@ function bounds(source: string, slices: readonly ScriptSlice[]): ResolvedSlice[]
 
 function titlesOf(slices: readonly { title: string }[]): string[] {
   return slices.map((slice) => slice.title);
+}
+
+async function writeOneScript(
+  deps: WriteProjectScriptsDeps,
+  key: string,
+  prompt: string,
+  onPhase: (phase: GrokStreamPhase) => Promise<void>,
+): Promise<GrokCall> {
+  if (deps.streamText) return deps.streamText(key, prompt, fetch, scriptGrokTimeoutMs, onPhase);
+  return deps.grokText(key, prompt, fetch, scriptGrokTimeoutMs);
 }
 
 async function resolveSlices(
@@ -248,6 +260,7 @@ export async function writeProjectScripts(
     slices: stored,
     episodeIndex: 1,
     episodeCount: resolved.slices.length,
+    grok: null,
     status: "running",
     failureReason: null,
   });
@@ -269,22 +282,30 @@ export async function writeProjectScripts(
       slices: stored,
       episodeIndex: index + 1,
       episodeCount: resolved.slices.length,
+      grok: null,
       status: "running",
       failureReason: null,
     });
     if (episode.script.trim() !== "") continue;
     const key = await secretFor();
     if (key === null) return failed(grokKeyRequiredMessage, index + 1);
-    const written = await deps.grokText(
-      key,
-      professionalScriptPrompt(slice.text, {
-        worldRules: input.worldRules,
-        packBody: input.packBody,
-      }),
-      fetch,
-      scriptGrokTimeoutMs,
-    );
-    if (!written.ok || written.output === null || written.output.trim() === "") {
+    const prompt = professionalScriptPrompt(slice.text, {
+      worldRules: input.worldRules,
+      packBody: input.packBody,
+    });
+    const running = {
+      ...input.job,
+      slices: stored,
+      episodeIndex: index + 1,
+      episodeCount: resolved.slices.length,
+      status: "running" as const,
+      failureReason: null,
+    };
+    const written = await writeOneScript(deps, key, prompt, async (phase) => {
+      await deps.updateJob({ ...running, grok: phase });
+    });
+    if (!written.ok) return failed(written.message, index + 1);
+    if (written.output === null || written.output.trim() === "") {
       return failed(scriptUnreadableMessage, index + 1);
     }
     const parsed = parseProfessionalScript(written.output);
@@ -304,6 +325,7 @@ export async function writeProjectScripts(
     slices: stored,
     episodeIndex: resolved.slices.length,
     episodeCount: resolved.slices.length,
+    grok: null,
     status: "succeeded",
     failureReason: null,
   });

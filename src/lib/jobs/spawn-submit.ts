@@ -3,6 +3,7 @@ import { assertGenerationAllowed } from "./generation-allowed";
 import {
   isPostedGrokStage,
   loadGrokJob,
+  noteRewritePhase,
   recordAssetStill,
   recordCharacterSheet,
   recordGrokJob,
@@ -16,6 +17,7 @@ import {
   grokImageModel,
   grokImageModeratedMessage,
   grokText,
+  grokTextStream,
   grokTextModel,
   scriptGrokTimeoutMs,
   grokVideo,
@@ -34,6 +36,7 @@ export type SpawnDependencies = {
   fetchImpl?: typeof fetch;
   loadJob?: (jobId: string, organizationId: string) => Promise<GrokJob | null>;
   record?: (job: GrokJob, patch: GrokJobPatch) => Promise<void>;
+  notePhase?: (jobId: string, phase: "thinking" | "writing") => Promise<void>;
   recordPicture?: (job: GrokJob, part: StyleRole, patch: GrokJobPatch) => Promise<void>;
   recordSheet?: (job: GrokJob, patch: GrokJobPatch) => Promise<boolean | void>;
   recordStill?: (job: GrokJob, patch: GrokJobPatch) => Promise<boolean | void>;
@@ -162,9 +165,22 @@ async function runGrokJob(job: GrokJob, organizationId: string, deps: SpawnDepen
     return;
   }
 
-  const timeoutMs = job.stage === "rewrite" ? scriptGrokTimeoutMs : undefined;
+  if (job.stage === "rewrite") {
+    const notePhase = deps.notePhase ?? noteRewritePhase;
+    await postOne(
+      async () =>
+        patchFromGrok(
+          await grokTextStream(opened.secret, job.prompt, fetchImpl, scriptGrokTimeoutMs, (phase) =>
+            notePhase(job.id, phase),
+          ),
+        ),
+      (patch) => record(job, patch),
+    );
+    return;
+  }
+
   await postOne(
-    async () => patchFromGrok(await grokText(opened.secret, job.prompt, fetchImpl, timeoutMs)),
+    async () => patchFromGrok(await grokText(opened.secret, job.prompt, fetchImpl)),
     (patch) => record(job, patch),
   );
 }

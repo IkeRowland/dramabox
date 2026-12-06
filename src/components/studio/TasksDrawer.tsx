@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { Job, JobStatus } from "../../lib/domain/job";
 import { api } from "../../lib/api";
 import { GenerationProgress } from "../jobs/GenerationProgress";
+import { GrokStreamProgress } from "../jobs/GrokStreamProgress";
 import { expectedGenerationMs } from "../../lib/jobs/progress";
 import { recoverRewriteLabel } from "../../lib/script/column";
 import { emptyTasksCopy, jobStageLabel, jobStatusWord } from "../../lib/studio/frame";
@@ -100,10 +101,14 @@ export function TasksDrawer({
                       <p className={`text-sm ${statusClass(job.status)}`}>{jobStatusWord(job.status)}</p>
                       {job.status === "queued" || job.status === "running" ? (
                         <div className="mt-2">
-                          <GenerationProgress
-                            startedAt={job.createdAt}
-                            expectedMs={expectedGenerationMs(job.stage)}
-                          />
+                          {job.stage === "rewrite" ? (
+                            <GrokStreamProgress label="" phase={job.grokPhase ?? null} />
+                          ) : (
+                            <GenerationProgress
+                              startedAt={job.createdAt}
+                              expectedMs={expectedGenerationMs(job.stage)}
+                            />
+                          )}
                         </div>
                       ) : null}
                       {job.failureReason !== null && job.failureReason.trim() !== "" ? (

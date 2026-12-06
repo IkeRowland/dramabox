@@ -6,7 +6,7 @@ import { mapFactRow } from "../../../../lib/facts/save-fact";
 import { sortFacts } from "../../../../lib/facts/rewrite-prompt";
 import { readTargetSeconds } from "../../../../lib/projects/episode-card";
 import { readStoredBeats, type StoredBeat } from "../../../../lib/script/beats";
-import { parseProjectScriptJob } from "../../../../lib/script/project-script-job";
+import { grokPhaseFromOutput, type GrokStreamPhase } from "../../../../lib/grok/response-stream";
 import { createClient } from "../../../../lib/supabase/server";
 
 export type LoadedEpisode = {
@@ -141,13 +141,11 @@ function isRewriteStatus(value: string): value is RewriteJobStatus {
 export async function loadRewriteJobs(
   episodeId: string,
   organizationId: string,
-  projectId: string,
+  _projectId: string,
 ): Promise<{
   statuses: RewriteJobStatus[];
   recoverJobId: string | null;
-  runningStartedAt: string | null;
-  runningCompleted: number;
-  runningTotal: number;
+  runningGrok: GrokStreamPhase | null;
 } | null> {
   const supabase = await createClient();
   const read = await supabase
@@ -162,25 +160,21 @@ export async function loadRewriteJobs(
 
   const statuses: RewriteJobStatus[] = [];
   let recoverJobId: string | null = null;
-  let runningStartedAt: string | null = null;
-  let runningCompleted = 0;
-  let runningTotal = 1;
+  let runningGrok: GrokStreamPhase | null = null;
+  let sawRunning = false;
   for (const row of read.data as Array<{ id: string; status: string; created_at?: string; output_text?: string | null }>) {
     if (!isRewriteStatus(row.status)) return null;
     statuses.push(row.status);
     if (recoverJobId === null && row.status === "recoverable") {
       recoverJobId = row.id;
     }
-    if (runningStartedAt === null && (row.status === "queued" || row.status === "running")) {
-      runningStartedAt = typeof row.created_at === "string" ? row.created_at : null;
-      const state = parseProjectScriptJob(typeof row.output_text === "string" ? row.output_text : null, projectId);
-      if (state && state.episodeCount > 0) {
-        runningTotal = state.episodeCount;
-        runningCompleted = Math.max(0, Math.min(state.episodeCount, state.episodeIndex - 1));
-      }
+    if (!sawRunning && (row.status === "queued" || row.status === "running")) {
+      sawRunning = true;
+      const output = typeof row.output_text === "string" ? row.output_text : null;
+      runningGrok = grokPhaseFromOutput(output);
     }
   }
-  return { statuses, recoverJobId, runningStartedAt, runningCompleted, runningTotal };
+  return { statuses, recoverJobId, runningGrok };
 }
 
 export async function loadEpisodeFacts(

@@ -179,7 +179,7 @@ test("grokText passes a script timeout and does not use the network", async () =
     const result = await grokText("secret", "Write.", fetchImpl, scriptGrokTimeoutMs);
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.output).toBe("ok");
-    expect(seen).toEqual([180_000]);
+    expect(seen).toEqual([scriptGrokTimeoutMs]);
   } finally {
     spy.mockRestore();
   }

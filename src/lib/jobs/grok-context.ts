@@ -13,6 +13,7 @@ import { mapFactRow } from "../facts/save-fact";
 import { sortFacts } from "../facts/rewrite-prompt";
 import { episodeRewritePrompt, parseProfessionalScript, type ScriptFactLine } from "../script/professional-prompt";
 import { grokRequestFailedMessage, type GrokJobPatch } from "../grok/client";
+import type { GrokStreamPhase } from "../grok/response-stream";
 import {
   buildAssetPrompt,
   buildBeatPrompt,
@@ -662,6 +663,19 @@ async function applyExtract(admin: Admin, job: GrokJob, outputText: string): Pro
   );
   if (!applied) return { ok: false, message: grokRequestFailedMessage };
   return { ok: true };
+}
+
+export async function noteRewritePhase(jobId: string, phase: GrokStreamPhase): Promise<void> {
+  const admin = adminOrNull();
+  if (!admin || jobId.trim() === "") return;
+  await admin
+    .from("jobs")
+    .update({
+      output_text: JSON.stringify({ kind: "grok-stream", phase }),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", jobId)
+    .eq("status", "running");
 }
 
 export async function recordGrokJob(job: GrokJob, patch: GrokJobPatch): Promise<void> {

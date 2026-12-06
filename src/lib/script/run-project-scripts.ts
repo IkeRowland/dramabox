@@ -1,4 +1,4 @@
-import { grokText } from "../grok/client";
+import { grokText, grokTextStream } from "../grok/client";
 import { after } from "next/server";
 import { openOrganizationGrokKey } from "../organizations/grok-key";
 import { createAdminClient } from "../supabase/admin";
@@ -194,6 +194,7 @@ export async function runProjectScriptJob(input: {
     },
     {
       grokText,
+      streamText: grokTextStream,
       openKey: () => openOrganizationGrokKey(input.organizationId),
       addEpisode: async (seasonIdToAdd) => {
         const created = await input.supabase.rpc("add_episode", { season_id: seasonIdToAdd });

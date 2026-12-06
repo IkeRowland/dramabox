@@ -161,6 +161,7 @@ test("a short story keeps one episode when an earlier plan stored several slices
           { episodeId: "ep-1", title: "One", start: 0, end: 4 },
           { episodeId: "ep-2", title: "Two", start: 4, end: 8 },
         ],
+        grok: null,
       },
     },
     writerDeps(
@@ -281,6 +282,7 @@ test("stored slices fill only an empty script and do not request a plan", async 
           { episodeId: "ep-1", title: "One", start: 0, end: 5 },
           { episodeId: "ep-2", title: "Two", start: 5, end: 10 },
         ],
+        grok: null,
       },
     },
     writerDeps(
@@ -308,4 +310,38 @@ test("stored slices fill only an empty script and do not request a plan", async 
   expect(added).toEqual([]);
   expect(scripts).toHaveLength(1);
   expect(scripts[0]).toContain("ep-2:");
+});
+
+test("a script write follows the Grok stream and finishes when the response completes", async () => {
+  const phases: string[] = [];
+  const grokCalls: string[] = [];
+  const result = await writeProjectScripts(
+    {
+      sourceText: "The train leaves at dusk.",
+      seasonId: "season-1",
+      worldRules: "",
+      packBody: null,
+      episodes: [{ id: "ep-1", position: 1, script: "", rawText: "", title: "Episode 1" }],
+      job: emptyProjectScriptJob("project-1"),
+    },
+    writerDeps(
+      async () => {
+        grokCalls.push("text");
+        return readableCall();
+      },
+      {
+        streamText: async (_secret, _prompt, _fetchImpl, timeoutMs, onPhase) => {
+          expect(timeoutMs).toBe(scriptGrokTimeoutMs);
+          await onPhase("thinking");
+          phases.push("thinking");
+          await onPhase("writing");
+          phases.push("writing");
+          return readableCall();
+        },
+      },
+    ),
+  );
+  expect(grokCalls).toEqual([]);
+  expect(phases).toEqual(["thinking", "writing"]);
+  expect(result.ok).toBe(true);
 });

@@ -51,9 +51,7 @@ async function ScriptStage({
         episodeId={episode.id}
         rewritePhase={rewritePhase}
         recoverJobId={rewriteJobs?.recoverJobId ?? null}
-        rewriteStartedAt={rewriteJobs?.runningStartedAt ?? null}
-        rewriteCompleted={rewriteJobs?.runningCompleted ?? 0}
-        rewriteTotal={rewriteJobs?.runningTotal ?? 1}
+        rewriteGrok={rewriteJobs?.runningGrok ?? null}
         scriptLocked={episode.scriptLockedAt !== null}
         scriptLockedAt={episode.scriptLockedAt}
       />
