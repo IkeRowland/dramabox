@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Job, JobStatus } from "../../lib/domain/job";
 import { api } from "../../lib/api";
+import { GenerationProgress } from "../jobs/GenerationProgress";
+import { expectedGenerationMs } from "../../lib/jobs/progress";
 import { recoverRewriteLabel } from "../../lib/script/column";
 import { emptyTasksCopy, jobStageLabel, jobStatusWord } from "../../lib/studio/frame";
 import { IconButton } from "../ui/IconButton";
@@ -96,6 +98,14 @@ export function TasksDrawer({
                     <li key={job.id} className="border-b border-border py-3 last:border-b-0">
                       <p className="text-sm font-medium text-text">{jobStageLabel(job.stage, job.extractKind)}</p>
                       <p className={`text-sm ${statusClass(job.status)}`}>{jobStatusWord(job.status)}</p>
+                      {job.status === "queued" || job.status === "running" ? (
+                        <div className="mt-2">
+                          <GenerationProgress
+                            startedAt={job.createdAt}
+                            expectedMs={expectedGenerationMs(job.stage)}
+                          />
+                        </div>
+                      ) : null}
                       {job.failureReason !== null && job.failureReason.trim() !== "" ? (
                         <p className="text-sm text-text-muted">{job.failureReason}</p>
                       ) : null}

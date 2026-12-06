@@ -4,6 +4,8 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { useRouter } from "next/navigation";
 import { api } from "../../lib/api";
 import { rewriteConfirmCopy } from "../../lib/jobs/generation-gate";
+import { expectedGenerationMs } from "../../lib/jobs/progress";
+import { GenerationProgress } from "../jobs/GenerationProgress";
 import type { RewritePhase } from "../../lib/jobs/quote";
 import {
   characterCountLabel,
@@ -45,6 +47,9 @@ export function ScriptColumn({
   notice = "",
   rewritePhase,
   recoverJobId = null,
+  rewriteStartedAt = null,
+  rewriteCompleted = 0,
+  rewriteTotal = 1,
   scriptLocked = false,
   scriptLockedAt = null,
   children,
@@ -55,6 +60,9 @@ export function ScriptColumn({
   notice?: string;
   rewritePhase: RewritePhase;
   recoverJobId?: string | null;
+  rewriteStartedAt?: string | null;
+  rewriteCompleted?: number;
+  rewriteTotal?: number;
   scriptLocked?: boolean;
   scriptLockedAt?: string | null;
   children?: ReactNode;
@@ -67,6 +75,9 @@ export function ScriptColumn({
       notice={notice}
       rewritePhase={rewritePhase}
       recoverJobId={recoverJobId}
+      rewriteStartedAt={rewriteStartedAt}
+      rewriteCompleted={rewriteCompleted}
+      rewriteTotal={rewriteTotal}
       scriptLocked={scriptLocked}
       scriptLockedAt={scriptLockedAt}
     >
@@ -81,6 +92,9 @@ function ScriptColumnEditor({
   notice = "",
   rewritePhase,
   recoverJobId,
+  rewriteStartedAt = null,
+  rewriteCompleted = 0,
+  rewriteTotal = 1,
   scriptLocked = false,
   scriptLockedAt = null,
   children,
@@ -90,6 +104,9 @@ function ScriptColumnEditor({
   notice?: string;
   rewritePhase: RewritePhase;
   recoverJobId: string | null;
+  rewriteStartedAt?: string | null;
+  rewriteCompleted?: number;
+  rewriteTotal?: number;
   scriptLocked?: boolean;
   scriptLockedAt?: string | null;
   children?: ReactNode;
@@ -328,7 +345,15 @@ function ScriptColumnEditor({
         </div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden rounded-card border border-border bg-soft p-6">
-        {statusText ? (
+        {showRunning ? (
+          <GenerationProgress
+            startedAt={rewriteStartedAt}
+            expectedMs={expectedGenerationMs("rewrite") * Math.max(1, rewriteTotal)}
+            completed={rewriteCompleted}
+            total={Math.max(1, rewriteTotal)}
+            label={rewriteRunningStatus}
+          />
+        ) : statusText ? (
           <p role="status" className="shrink-0 text-sm text-text">
             {statusText}
           </p>

@@ -15,6 +15,7 @@ export type LinkedAsset = {
   promptFailure?: string;
   pictureFailure?: string;
   pictureBusy?: boolean;
+  activityStartedAt?: string;
   previewUrl?: string;
   speechNote?: string;
   speechSample?: string;

@@ -364,6 +364,7 @@ async function ProjectDetails({
     id: string;
     status: string;
     failureReason: string | null;
+    createdAt: string | null;
     state: ProjectScriptJobState;
   } | null = null;
   if (episodeIds.length > 0) {
@@ -381,6 +382,7 @@ async function ProjectDetails({
           status?: unknown;
           failure_reason?: unknown;
           output_text?: unknown;
+          created_at?: unknown;
         };
         if (typeof record.id !== "string" || typeof record.status !== "string") continue;
         const state = parseProjectScriptJob(
@@ -392,6 +394,7 @@ async function ProjectDetails({
           id: record.id,
           status: record.status,
           failureReason: typeof record.failure_reason === "string" ? record.failure_reason : null,
+          createdAt: typeof record.created_at === "string" ? record.created_at : null,
           state,
         };
         break;
@@ -454,6 +457,31 @@ async function ProjectDetails({
             : null,
       });
     }
+  }
+  const pictureStarted = new Map<string, string>();
+  if (libraryAssets.length > 0) {
+    const pictureJobs = await supabase
+      .from("jobs")
+      .select("asset_id, created_at")
+      .in(
+        "asset_id",
+        libraryAssets.map((asset) => asset.id),
+      )
+      .eq("organization_id", member.organizationId)
+      .in("stage", ["still", "sheet"])
+      .in("status", ["queued", "running"])
+      .order("created_at", { ascending: false });
+    if (!pictureJobs.error && Array.isArray(pictureJobs.data)) {
+      for (const job of pictureJobs.data) {
+        const record = job as { asset_id?: unknown; created_at?: unknown };
+        if (typeof record.asset_id !== "string" || pictureStarted.has(record.asset_id)) continue;
+        if (typeof record.created_at === "string") pictureStarted.set(record.asset_id, record.created_at);
+      }
+    }
+  }
+  for (const asset of libraryAssets) {
+    const started = pictureStarted.get(asset.id);
+    if (started) asset.pictureStartedAt = started;
   }
   const libraryCount = libraryAssets.filter((asset) => asset.trashedAt == null).length;
 

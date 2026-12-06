@@ -178,6 +178,7 @@ function mapJobs(rows: JobRow[]): Job[] | null {
       failureCode: row.failure_code,
       failureReason: row.failure_reason,
       providerBilled: row.provider_billed,
+      createdAt: row.created_at,
     });
   }
   return jobs;

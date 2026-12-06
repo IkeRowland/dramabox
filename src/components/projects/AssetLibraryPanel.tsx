@@ -10,9 +10,12 @@ import {
   trashAssets,
 } from "../../app/(studio)/(chrome)/projects/trash-actions";
 import { api } from "../../lib/api";
-import { generateAssetLabel, generateSheetConfirm } from "../../lib/assets/production";
+import { expectedGenerationMs } from "../../lib/jobs/progress";
+import { generateAssetLabel, generateSheetConfirm, makingPictureStatus } from "../../lib/assets/production";
 import { trashDeleteLabel } from "../../lib/projects/trash";
 import { FavoriteToggle } from "../assets/FavoriteToggle";
+import { GenerationProgress } from "../jobs/GenerationProgress";
+import { JobRefresh } from "../studio/JobRefresh";
 import { PrimaryButton } from "../ui/PrimaryButton";
 import { SecondaryButton } from "../ui/SecondaryButton";
 import { TrashMenus, TrashNotice, useCollectionTrash } from "./TrashMenus";
@@ -26,6 +29,7 @@ export type LibraryAsset = {
   promptStale?: boolean;
   favorite?: boolean;
   sceneNumber?: string | null;
+  pictureStartedAt?: string | null;
 };
 
 const kindLabels: Record<LibraryAsset["kind"], string> = {
@@ -158,6 +162,7 @@ function AssetCard({
   const sending = useRef(false);
   const [armed, setArmed] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [making, setMaking] = useState(false);
   const trashed = asset.trashedAt != null;
   const canGenerate = asset.kind !== "character" && (asset.prompt ?? "").trim() !== "" && asset.promptStale !== true;
   const titleId = `library-generate-${asset.id}`;
@@ -165,6 +170,7 @@ function AssetCard({
   async function confirmGenerate() {
     if (!canGenerate || sending.current) return;
     sending.current = true;
+    setMaking(true);
     try {
       if (asset.kind === "scene" && asset.sceneNumber) {
         await api<{ jobId: string }>(`/api/assets/${asset.id}/generate`, {
@@ -179,6 +185,8 @@ function AssetCard({
       }
       setConfirming(false);
       router.refresh();
+    } catch {
+      setMaking(false);
     } finally {
       sending.current = false;
     }
@@ -203,6 +211,16 @@ function AssetCard({
       </label>
       <p className="text-xs text-text-muted">{kindLabels[asset.kind]}</p>
       <FavoriteToggle assetId={asset.id} favorite={asset.favorite === true} />
+      {making || asset.pictureStartedAt ? (
+        <>
+          <GenerationProgress
+            startedAt={asset.pictureStartedAt}
+            expectedMs={expectedGenerationMs(asset.kind === "character" ? "sheet" : "still")}
+            label={makingPictureStatus}
+          />
+          <JobRefresh />
+        </>
+      ) : null}
       {trashed ? (
         <>
           <p className="text-xs text-text-muted">{trashDeleteLabel(asset.trashedAt ?? "")}</p>

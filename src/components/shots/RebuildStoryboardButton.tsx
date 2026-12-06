@@ -3,7 +3,10 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "../../lib/api";
+import { expectedGenerationMs } from "../../lib/jobs/progress";
 import { videoActionDisabledSuffix } from "../../lib/shots/production";
+import { jobStageLabel } from "../../lib/studio/frame";
+import { GenerationProgress } from "../jobs/GenerationProgress";
 import { SecondaryButton } from "../ui/SecondaryButton";
 
 function messageFrom(error: unknown): string {
@@ -51,7 +54,11 @@ export function RebuildStoryboardButton({
         Rebuild storyboard
         {disabled ? <span className="sr-only">{videoActionDisabledSuffix}</span> : null}
       </SecondaryButton>
-      {message !== "" ? <span className="max-w-64 text-xs text-danger">{message}</span> : null}
+      {pending ? (
+        <GenerationProgress expectedMs={expectedGenerationMs("storyboard")} label={jobStageLabel("storyboard")} />
+      ) : message !== "" ? (
+        <span className="max-w-64 text-xs text-danger">{message}</span>
+      ) : null}
     </span>
   );
 }

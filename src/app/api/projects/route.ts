@@ -8,7 +8,7 @@ import {
 } from "../../../lib/auth/require-member";
 import { assertGenerationAllowed } from "../../../lib/jobs/generation-allowed";
 import { gateSourceCreate } from "../../../lib/projects/source-text";
-import { runProjectScriptJob, startProjectScriptJob } from "../../../lib/script/run-project-scripts";
+import { settleProjectScriptJob, startProjectScriptJob } from "../../../lib/script/run-project-scripts";
 import { createClient } from "../../../lib/supabase/server";
 
 export const maxDuration = 300;
@@ -158,8 +158,8 @@ export async function POST(request: Request): Promise<Response> {
         if (!started.ok) return started;
         const projectId = created.data;
         const jobId = started.jobId;
-        after(() => {
-          void runProjectScriptJob({
+        after(async () => {
+          await settleProjectScriptJob({
             jobId,
             projectId,
             organizationId: member.organizationId,

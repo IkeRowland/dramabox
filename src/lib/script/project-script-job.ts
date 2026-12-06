@@ -1,4 +1,14 @@
+import { scriptGrokTimeoutMs } from "../grok/client";
+
 export const projectScriptKind = "project-scripts";
+
+export const projectScriptStaleMs = scriptGrokTimeoutMs + 30_000;
+
+export function projectScriptJobIsStale(updatedAt: string, nowMs: number): boolean {
+  const updated = Date.parse(updatedAt);
+  if (!Number.isFinite(updated)) return true;
+  return nowMs - updated >= projectScriptStaleMs;
+}
 
 export type StoredScriptSlice = {
   episodeId: string;

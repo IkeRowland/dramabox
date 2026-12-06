@@ -8,7 +8,7 @@ import {
 } from "../../../../../lib/auth/require-member";
 import { assertGenerationAllowed } from "../../../../../lib/jobs/generation-allowed";
 import { parseProjectScriptJob } from "../../../../../lib/script/project-script-job";
-import { runProjectScriptJob } from "../../../../../lib/script/run-project-scripts";
+import { settleProjectScriptJob } from "../../../../../lib/script/run-project-scripts";
 import { createAdminClient } from "../../../../../lib/supabase/admin";
 import { createClient } from "../../../../../lib/supabase/server";
 
@@ -108,8 +108,8 @@ export async function POST(
   const supabase = await createClient();
   const organizationId = member.organizationId;
   const jobId = parsed.data.jobId;
-  after(() => {
-    void runProjectScriptJob({ jobId, projectId, organizationId, supabase });
+  after(async () => {
+    await settleProjectScriptJob({ jobId, projectId, organizationId, supabase });
   });
   return Response.json({ jobId }, { status: 202 });
 }

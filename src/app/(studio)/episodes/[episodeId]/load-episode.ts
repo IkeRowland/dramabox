@@ -6,6 +6,7 @@ import { mapFactRow } from "../../../../lib/facts/save-fact";
 import { sortFacts } from "../../../../lib/facts/rewrite-prompt";
 import { readTargetSeconds } from "../../../../lib/projects/episode-card";
 import { readStoredBeats, type StoredBeat } from "../../../../lib/script/beats";
+import { parseProjectScriptJob } from "../../../../lib/script/project-script-job";
 import { createClient } from "../../../../lib/supabase/server";
 
 export type LoadedEpisode = {
@@ -140,11 +141,18 @@ function isRewriteStatus(value: string): value is RewriteJobStatus {
 export async function loadRewriteJobs(
   episodeId: string,
   organizationId: string,
-): Promise<{ statuses: RewriteJobStatus[]; recoverJobId: string | null } | null> {
+  projectId: string,
+): Promise<{
+  statuses: RewriteJobStatus[];
+  recoverJobId: string | null;
+  runningStartedAt: string | null;
+  runningCompleted: number;
+  runningTotal: number;
+} | null> {
   const supabase = await createClient();
   const read = await supabase
     .from("jobs")
-    .select("id, status")
+    .select("id, status, created_at, output_text")
     .eq("episode_id", episodeId)
     .eq("organization_id", organizationId)
     .eq("stage", "rewrite")
@@ -154,14 +162,25 @@ export async function loadRewriteJobs(
 
   const statuses: RewriteJobStatus[] = [];
   let recoverJobId: string | null = null;
-  for (const row of read.data as Array<{ id: string; status: string }>) {
+  let runningStartedAt: string | null = null;
+  let runningCompleted = 0;
+  let runningTotal = 1;
+  for (const row of read.data as Array<{ id: string; status: string; created_at?: string; output_text?: string | null }>) {
     if (!isRewriteStatus(row.status)) return null;
     statuses.push(row.status);
     if (recoverJobId === null && row.status === "recoverable") {
       recoverJobId = row.id;
     }
+    if (runningStartedAt === null && (row.status === "queued" || row.status === "running")) {
+      runningStartedAt = typeof row.created_at === "string" ? row.created_at : null;
+      const state = parseProjectScriptJob(typeof row.output_text === "string" ? row.output_text : null, projectId);
+      if (state && state.episodeCount > 0) {
+        runningTotal = state.episodeCount;
+        runningCompleted = Math.max(0, Math.min(state.episodeCount, state.episodeIndex - 1));
+      }
+    }
   }
-  return { statuses, recoverJobId };
+  return { statuses, recoverJobId, runningStartedAt, runningCompleted, runningTotal };
 }
 
 export async function loadEpisodeFacts(

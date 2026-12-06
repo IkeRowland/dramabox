@@ -1,6 +1,8 @@
 import { JobRefresh } from "../studio/JobRefresh";
 import { writingEpisodeLabel, type ProjectScriptJobState } from "../../lib/script/project-script-job";
 import { ContinueWritingButton } from "./ContinueWritingButton";
+import { GenerationProgress } from "../jobs/GenerationProgress";
+import { expectedGenerationMs } from "../../lib/jobs/progress";
 
 export function ProjectScriptProgress({
   projectId,
@@ -11,6 +13,7 @@ export function ProjectScriptProgress({
     id: string;
     status: string;
     failureReason: string | null;
+    createdAt: string | null;
     state: ProjectScriptJobState;
   } | null;
 }) {
@@ -18,7 +21,13 @@ export function ProjectScriptProgress({
   if (job.status === "queued" || job.status === "running") {
     return (
       <div className="flex flex-col gap-2">
-        <p className="text-sm text-text">{writingEpisodeLabel(job.state)}</p>
+        <GenerationProgress
+          startedAt={job.createdAt}
+          expectedMs={expectedGenerationMs("rewrite") * Math.max(1, job.state.episodeCount)}
+          completed={Math.max(0, job.state.episodeIndex - 1)}
+          total={Math.max(1, job.state.episodeCount)}
+          label={writingEpisodeLabel(job.state)}
+        />
         <JobRefresh />
       </div>
     );

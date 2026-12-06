@@ -1,11 +1,14 @@
 import { grokText } from "../grok/client";
+import { after } from "next/server";
 import { openOrganizationGrokKey } from "../organizations/grok-key";
 import { createAdminClient } from "../supabase/admin";
 import { createClient } from "../supabase/server";
 import {
   emptyProjectScriptJob,
   parseProjectScriptJob,
+  projectScriptJobIsStale,
   projectScriptJobText,
+  projectScriptStaleMs,
 } from "./project-script-job";
 import {
   scriptUnreadableMessage,
@@ -235,4 +238,89 @@ export async function runProjectScriptJob(input: {
       },
     },
   );
+}
+
+export async function settleProjectScriptJob(input: {
+  jobId: string;
+  projectId: string;
+  organizationId: string;
+  supabase: ScriptDb;
+}): Promise<void> {
+  try {
+    await runProjectScriptJob(input);
+  } catch {
+    try {
+      const admin = createAdminClient();
+      await admin
+        .from("jobs")
+        .update({
+          status: "failed",
+          failure_reason: scriptUnreadableMessage,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", input.jobId)
+        .eq("organization_id", input.organizationId)
+        .eq("status", "running");
+    } catch {
+      return;
+    }
+  }
+}
+
+export async function claimStaleProjectScriptJob(input: {
+  episodeId: string;
+  organizationId: string;
+  projectId: string;
+  nowMs?: number;
+}): Promise<{ jobId: string } | null> {
+  let admin: ReturnType<typeof createAdminClient>;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return null;
+  }
+
+  const listed = await admin
+    .from("jobs")
+    .select("id, output_text, updated_at")
+    .eq("episode_id", input.episodeId)
+    .eq("organization_id", input.organizationId)
+    .eq("stage", "rewrite")
+    .eq("status", "running")
+    .order("created_at", { ascending: false })
+    .limit(1);
+  const row = rowsOf(listed.data)[0];
+  if (listed.error || !row || typeof row.id !== "string") return null;
+  const output = textOf(row.output_text);
+  if (!parseProjectScriptJob(output === "" ? null : output, input.projectId)) return null;
+  const updatedAt = textOf(row.updated_at);
+  const nowMs = input.nowMs ?? Date.now();
+  if (!projectScriptJobIsStale(updatedAt, nowMs)) return null;
+
+  const claimed = await admin
+    .from("jobs")
+    .update({ updated_at: new Date(nowMs).toISOString() })
+    .eq("id", row.id)
+    .eq("organization_id", input.organizationId)
+    .eq("status", "running")
+    .lt("updated_at", new Date(nowMs - projectScriptStaleMs).toISOString())
+    .select("id");
+  if (claimed.error || !Array.isArray(claimed.data) || claimed.data.length === 0) return null;
+  return { jobId: row.id };
+}
+
+export async function resumeStaleProjectScriptJob(input: {
+  episodeId: string;
+  organizationId: string;
+  projectId: string;
+}): Promise<void> {
+  const supabase = await createClient();
+  const resumed = await claimStaleProjectScriptJob(input);
+  if (!resumed) return;
+  const jobId = resumed.jobId;
+  const projectId = input.projectId;
+  const organizationId = input.organizationId;
+  after(async () => {
+    await settleProjectScriptJob({ jobId, projectId, organizationId, supabase });
+  });
 }

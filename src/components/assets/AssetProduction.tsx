@@ -23,6 +23,8 @@ import type { Fact } from "../../lib/domain/fact";
 import { canApproveAssetStill, canApproveCharacterSheet, portraitNeedsSheet } from "../../lib/assets/sheet";
 import type { ExtractKind } from "../../lib/domain/job";
 import { api } from "../../lib/api";
+import { expectedGenerationMs } from "../../lib/jobs/progress";
+import { GenerationProgress } from "../jobs/GenerationProgress";
 import {
   addAssetLabel,
   assetActionDisabledSuffix,
@@ -145,6 +147,7 @@ export function AssetProduction({
   episodeId = "",
   assets = [],
   openKinds = [],
+  openKindStarted = {},
   openPromptIds = [],
   contradictions = {},
   places = [],
@@ -159,6 +162,7 @@ export function AssetProduction({
   episodeId?: string;
   assets?: readonly LinkedAsset[];
   openKinds?: readonly ExtractKind[];
+  openKindStarted?: Partial<Record<ExtractKind, string>>;
   openPromptIds?: readonly string[];
   contradictions?: Partial<Record<ExtractKind, string>>;
   places?: readonly PlaceSummary[];
@@ -266,15 +270,20 @@ export function AssetProduction({
               );
             })}
           </div>
-          {buildLine !== "" ? (
+          {buildingAssets ? (
+            <GenerationProgress expectedMs={expectedGenerationMs("rewrite")} label={buildingAssetsStatus} />
+          ) : buildLine !== "" ? (
             <p role="status" className="text-sm text-text">
               {buildLine}
             </p>
           ) : null}
           {openKinds.map((kind) => (
-            <p key={kind} role="status" className="text-sm text-text">
-              {extractingStatus(kind)}
-            </p>
+            <GenerationProgress
+              key={kind}
+              startedAt={openKindStarted[kind]}
+              expectedMs={expectedGenerationMs("extract")}
+              label={extractingStatus(kind)}
+            />
           ))}
         </div>
       </div>
@@ -713,7 +722,15 @@ function AssetCard({
           </>
         )}
       </div>
-      {line !== "" ? (
+      {building || writing || asset.pictureBusy ? (
+        <div className="mt-2">
+          <GenerationProgress
+            startedAt={writing ? null : asset.activityStartedAt}
+            expectedMs={expectedGenerationMs(asset.pictureBusy && !building && !writing ? "still" : "prompt")}
+            label={asset.pictureBusy && !building && !writing ? makingPictureStatus : buildingPromptStatus}
+          />
+        </div>
+      ) : line !== "" ? (
         <p role="status" className="mt-2 text-sm text-text">
           {line}
         </p>
@@ -1620,7 +1637,11 @@ function CharacterSheetControls({
           Approve
         </SecondaryButton>
       ) : null}
-      {message !== "" ? (
+      {message === makingPictureStatus ? (
+        <div className="basis-full">
+          <GenerationProgress expectedMs={expectedGenerationMs("still")} label={makingPictureStatus} />
+        </div>
+      ) : message !== "" ? (
         <p role="status" className="basis-full text-sm text-text">
           {plainAssetError(message)}
         </p>
@@ -1764,7 +1785,11 @@ function StillControls({
           Approve
         </SecondaryButton>
       ) : null}
-      {message !== "" ? (
+      {message === makingPictureStatus ? (
+        <div className="basis-full">
+          <GenerationProgress expectedMs={expectedGenerationMs("still")} label={makingPictureStatus} />
+        </div>
+      ) : message !== "" ? (
         <p role="status" className="basis-full text-sm text-text">
           {plainAssetError(message)}
         </p>

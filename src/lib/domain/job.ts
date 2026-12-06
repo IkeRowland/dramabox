@@ -24,6 +24,7 @@ export interface Job {
   failureCode: string | null;
   failureReason: string | null;
   providerBilled: boolean;
+  createdAt?: string;
 }
 
 export interface LedgerEntry {

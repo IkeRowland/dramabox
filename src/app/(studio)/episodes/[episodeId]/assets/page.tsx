@@ -139,9 +139,11 @@ function mapLinked(rows: unknown, organizationId: string, projectId: string): Li
 function mapExtractJobs(rows: unknown): {
   openKinds: ExtractKind[];
   contradictions: Partial<Record<ExtractKind, string>>;
+  started: Partial<Record<ExtractKind, string>>;
 } {
   const open = new Set<ExtractKind>();
   const newest = new Map<ExtractKind, { at: string; reason: string }>();
+  const runningAt = new Map<ExtractKind, string>();
   if (Array.isArray(rows)) {
     for (const row of rows) {
       if (!row || typeof row !== "object") continue;
@@ -152,7 +154,12 @@ function mapExtractJobs(rows: unknown): {
         created_at?: unknown;
       };
       if (!isExtractKind(record.extract_kind)) continue;
-      if (record.status === "queued" || record.status === "running") open.add(record.extract_kind);
+      if (record.status === "queued" || record.status === "running") {
+        open.add(record.extract_kind);
+        const at = typeof record.created_at === "string" ? record.created_at : "";
+        const currentAt = runningAt.get(record.extract_kind);
+        if (at !== "" && (!currentAt || currentAt < at)) runningAt.set(record.extract_kind, at);
+      }
       if (
         typeof record.failure_reason !== "string" ||
         !record.failure_reason.startsWith("This extraction contradicts")
@@ -171,7 +178,11 @@ function mapExtractJobs(rows: unknown): {
     const stored = newest.get(kind);
     if (stored) contradictions[kind] = stored.reason;
   }
-  return { openKinds: extractKinds.filter((kind) => open.has(kind)), contradictions };
+  return {
+    openKinds: extractKinds.filter((kind) => open.has(kind)),
+    contradictions,
+    started: Object.fromEntries(runningAt) as Partial<Record<ExtractKind, string>>,
+  };
 }
 
 function sceneSideValue(value: unknown): SceneSide | null {
@@ -308,8 +319,8 @@ async function signedPreviews(paths: readonly string[]): Promise<Map<string, str
   return urls;
 }
 
-function mapPromptJobs(rows: unknown): { openIds: string[]; failures: Map<string, string> } {
-  if (!Array.isArray(rows)) return { openIds: [], failures: new Map() };
+function mapPromptJobs(rows: unknown): { openIds: string[]; failures: Map<string, string>; started: Map<string, string> } {
+  if (!Array.isArray(rows)) return { openIds: [], failures: new Map(), started: new Map() };
   const jobs: { assetId: string; status: string; reason: string; createdAt: string }[] = [];
   for (const row of rows) {
     if (!row || typeof row !== "object") continue;
@@ -324,15 +335,18 @@ function mapPromptJobs(rows: unknown): { openIds: string[]; failures: Map<string
   }
   jobs.sort((left, right) => (left.createdAt < right.createdAt ? 1 : left.createdAt > right.createdAt ? -1 : 0));
   const openIds: string[] = [];
+  const started = new Map<string, string>();
   const failures = new Map<string, string>();
   const seen = new Set<string>();
   for (const job of jobs) {
     if (seen.has(job.assetId)) continue;
     seen.add(job.assetId);
-    if (job.status === "queued" || job.status === "running") openIds.push(job.assetId);
-    else if (job.status === "failed" && job.reason !== "") failures.set(job.assetId, job.reason);
+    if (job.status === "queued" || job.status === "running") {
+      openIds.push(job.assetId);
+      if (job.createdAt !== "") started.set(job.assetId, job.createdAt);
+    } else if (job.status === "failed" && job.reason !== "") failures.set(job.assetId, job.reason);
   }
-  return { openIds, failures };
+  return { openIds, failures, started };
 }
 
 export default function AssetsPage({
@@ -368,6 +382,7 @@ async function AssetsStage({
   let places: PlaceSummary[] = [];
   let sites: SiteSummary[] = [];
   let openKinds: ExtractKind[] = [];
+  let openKindStarted: Partial<Record<ExtractKind, string>> = {};
   let openPromptIds: string[] = [];
   let openBlanks: OpenBlank[] = [];
   let contradictions: Partial<Record<ExtractKind, string>> = {};
@@ -427,6 +442,7 @@ async function AssetsStage({
     if (!jobs.error) {
       const mapped = mapExtractJobs(jobs.data);
       openKinds = mapped.openKinds;
+      openKindStarted = mapped.started;
       contradictions = mapped.contradictions;
     }
     const promptJobs = await supabase
@@ -439,9 +455,13 @@ async function AssetsStage({
       const mappedPrompts = mapPromptJobs(promptJobs.data);
       openPromptIds = mappedPrompts.openIds;
       assets = assets.map((asset) => {
-        if (asset.prompt.trim() !== "") return asset;
-        const failure = mappedPrompts.failures.get(asset.id);
-        return failure ? { ...asset, promptFailure: failure } : asset;
+        const started = mappedPrompts.started.get(asset.id);
+        const failure = asset.prompt.trim() !== "" ? undefined : mappedPrompts.failures.get(asset.id);
+        return {
+          ...asset,
+          promptFailure: failure,
+          activityStartedAt: started ?? asset.activityStartedAt,
+        };
       });
     }
     if (assets.length > 0) {
@@ -460,9 +480,11 @@ async function AssetsStage({
           const busy = mappedPictures.openIds.includes(asset.id);
           const failure = mappedPictures.failures.get(asset.id);
           const hasPicture = previewStoragePath(asset.kind, asset.files ?? []) !== null;
+          const started = mappedPictures.started.get(asset.id);
           return {
             ...asset,
             pictureBusy: busy,
+            activityStartedAt: busy && started ? started : asset.activityStartedAt,
             pictureFailure: !busy && !hasPicture && failure ? failure : undefined,
           };
         });
@@ -541,6 +563,7 @@ async function AssetsStage({
         episodeId={episode.id}
         assets={assets}
         openKinds={openKinds}
+        openKindStarted={openKindStarted}
         openPromptIds={openPromptIds}
         contradictions={contradictions}
         places={places}
