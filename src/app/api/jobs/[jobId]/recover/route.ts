@@ -5,6 +5,7 @@ import {
   requireMember,
 } from "../../../../../lib/auth/require-member";
 import { assertGenerationAllowed } from "../../../../../lib/jobs/generation-allowed";
+import { recoverPictureJob } from "../../../../../lib/jobs/grok-context";
 import {
   parseRewriteBody,
   rewriteValidationMessage,
@@ -69,7 +70,7 @@ export async function POST(
   const supabase = await createClient();
   const loaded = await supabase
     .from("jobs")
-    .select("id, organization_id, stage, status")
+    .select("id, organization_id, stage, status, output_text, shot_id, episode_id")
     .eq("id", jobId)
     .maybeSingle();
 
@@ -82,24 +83,42 @@ export async function POST(
     organization_id: string;
     stage: string;
     status: string;
+    output_text: string | null;
+    shot_id: string | null;
+    episode_id: string | null;
   };
   if (row.id !== jobId || row.organization_id !== member.organizationId) {
     return apiError(404, "forbidden", "That episode could not be found.");
   }
 
-  const recoverableStage =
+  const textStage =
     row.stage === "rewrite" ||
     row.stage === "extract" ||
     row.stage === "prompt" ||
     row.stage === "storyboard" ||
     row.stage === "beats";
-  if (!recoverableStage || row.status !== "recoverable") {
+  const pictureStage = row.stage === "still" || row.stage === "motion" || row.stage === "video";
+  if ((!textStage && !pictureStage) || row.status !== "recoverable") {
     return apiError(409, "validation", "That job cannot be recovered.");
   }
 
   const allowed = await assertGenerationAllowed(member.organizationId);
   if (!allowed.ok) {
     return apiError(409, "validation", allowed.message);
+  }
+
+  if (pictureStage) {
+    const copied = await recoverPictureJob({
+      id: row.id,
+      organizationId: row.organization_id,
+      stage: row.stage,
+      outputText: typeof row.output_text === "string" ? row.output_text : null,
+      shotId: typeof row.shot_id === "string" ? row.shot_id : null,
+      episodeId: typeof row.episode_id === "string" ? row.episode_id : null,
+    });
+    if (!copied) {
+      return apiError(409, "validation", "That job cannot be recovered.");
+    }
   }
 
   return Response.json({ jobId }, { status: 202 });

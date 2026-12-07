@@ -14,8 +14,11 @@ export const grokSpeechModel = "grok-tts";
 
 export const rejectedGrokKeyJobMessage = "xAI rejected the Grok key.";
 export const grokRequestFailedMessage = "The Grok request failed.";
+export const promptRefusedLead = "This prompt was refused.";
 export const grokImageModeratedMessage =
   "xAI rejected this picture. Change the clothes in the picture prompt and try again.";
+
+const refusalReasonLimit = 240;
 
 export function referenceSheetPrompt(prompt: string): string {
   return `${prompt.trim()}\nFor this reference sheet, wear a plain long-sleeve shirt and full-length trousers. No underwear, no sleepwear, no bare midriff, and no suggestive pose.`;
@@ -24,7 +27,7 @@ export function referenceSheetPrompt(prompt: string): string {
 export type GrokJobPatch = {
   model_id: string;
   usage: unknown | null;
-  status: "succeeded" | "failed";
+  status: "succeeded" | "failed" | "recoverable";
   failure_reason: string | null;
   output_text: string | null;
 };
@@ -86,13 +89,68 @@ function readMedia(payload: unknown): string | null {
   return null;
 }
 
-async function rejectedPicture(response: Response): Promise<boolean> {
+function collapse(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+function jsonMessage(text: string): string | null {
   try {
-    const payload: unknown = await response.json();
+    const payload: unknown = JSON.parse(text);
+    if (!isRecord(payload)) return null;
+    if (typeof payload.message === "string") return payload.message;
+    if (typeof payload.error === "string") return payload.error;
+    if (isRecord(payload.error) && typeof payload.error.message === "string") return payload.error.message;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function refusalAnnouncement(sentence: string): boolean {
+  const normalized = sentence.toLowerCase().replace(/[.!?]+$/g, "").trim();
+  return (
+    normalized === "the prompt was refused" ||
+    normalized === "this prompt was refused" ||
+    normalized === "prompt was refused"
+  );
+}
+
+export function promptWasRefused(text: string): boolean {
+  return /\bprompt\b/i.test(text) && /\brefus/i.test(text);
+}
+
+export function refusalFailureReason(text: string): string {
+  const flat = collapse(jsonMessage(text) ?? text);
+  const parts = flat
+    .split(/(?<=[.!?])\s+/)
+    .map((part) => part.trim())
+    .filter((part) => part !== "" && !refusalAnnouncement(part));
+  const sentence = (parts[0] ?? "").slice(0, 180).trim();
+  const combined = sentence === "" ? promptRefusedLead : `${promptRefusedLead} ${sentence}`;
+  return combined.length <= refusalReasonLimit ? combined : combined.slice(0, refusalReasonLimit).trimEnd();
+}
+
+function moderatedText(text: string): boolean {
+  try {
+    const payload: unknown = JSON.parse(text);
     return isRecord(payload) && payload.code === "imagine:content-moderated";
   } catch {
     return false;
   }
+}
+
+async function errorText(response: Response): Promise<string> {
+  try {
+    return await response.text();
+  } catch {
+    return "";
+  }
+}
+
+function providerFailureMessage(text: string): string {
+  if (moderatedText(text)) return grokImageModeratedMessage;
+  if (promptWasRefused(text)) return refusalFailureReason(text);
+  return grokRequestFailedMessage;
 }
 
 async function postJson(
@@ -127,13 +185,13 @@ async function postJson(
   }
 
   if (!response.ok) {
-    const moderated = await rejectedPicture(response);
+    const text = await errorText(response);
     return {
       ok: false,
       modelId: model,
       usage: null,
       output: null,
-      message: moderated ? grokImageModeratedMessage : grokRequestFailedMessage,
+      message: providerFailureMessage(text),
     };
   }
 
@@ -159,6 +217,15 @@ export function patchFromGrok(result: GrokCall): GrokJobPatch {
       usage: null,
       status: "failed",
       failure_reason: result.message,
+      output_text: null,
+    };
+  }
+  if (result.output !== null && promptWasRefused(result.output)) {
+    return {
+      model_id: result.modelId,
+      usage: null,
+      status: "failed",
+      failure_reason: refusalFailureReason(result.output),
       output_text: null,
     };
   }
@@ -243,8 +310,8 @@ export async function grokTextStream(
     return failedText(rejectedGrokKeyJobMessage);
   }
   if (!response.ok) {
-    await response.body?.cancel().catch(() => undefined);
-    return failedText(grokRequestFailedMessage);
+    const text = await errorText(response);
+    return failedText(providerFailureMessage(text));
   }
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.includes("text/event-stream")) {
@@ -345,8 +412,8 @@ async function postSpeech(secret: string, text: string, fetchImpl: typeof fetch)
   }
 
   if (!response.ok) {
-    await response.body?.cancel().catch(() => undefined);
-    return { ok: false, modelId: grokSpeechModel, usage: null, output: null, message: grokRequestFailedMessage };
+    const text = await errorText(response);
+    return { ok: false, modelId: grokSpeechModel, usage: null, output: null, message: providerFailureMessage(text) };
   }
 
   const type = response.headers.get("content-type") ?? "";

@@ -24,11 +24,13 @@ export type Shot = {
   status: ShotStatus;
   blockReason: string | null;
   directionOverride: boolean;
+  coverageOverride: boolean;
   promptOverride: string | null;
   sceneAssetId: string | null;
   coverage: ShotCoverage;
   fromShotId: string | null;
   toShotId: string | null;
+  sceneNumber?: string | null;
 };
 
 export type ShotPerformer = {

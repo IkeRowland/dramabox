@@ -12,6 +12,9 @@ import {
   type StoryboardHttpError,
 } from "../../../../lib/jobs/storyboard-http";
 import { parseEpisodeId } from "../../../../lib/script/save-raw";
+import { applyEpisodeCoverage } from "../../../../lib/shots/apply-coverage";
+import { applyEpisodeEyeline } from "../../../../lib/shots/apply-eyeline";
+import { createAdminClient } from "../../../../lib/supabase/admin";
 import { createClient } from "../../../../lib/supabase/server";
 
 function apiError(
@@ -85,6 +88,45 @@ export async function PUT(
   }
 
   const field = parsed.body;
+  if (field.field === "shot_type" || field.field === "camera_angle") {
+    const episode = await supabase
+      .from("episodes")
+      .select("id, script_locked_at")
+      .eq("id", row.episode_id)
+      .eq("organization_id", member.organizationId)
+      .maybeSingle();
+    const lockedAt = (episode.data as { script_locked_at?: unknown } | null)?.script_locked_at;
+    if (episode.error || lockedAt == null) {
+      return apiError(
+        409,
+        "script_unlocked",
+        "The script is not locked. Storyboard breakdown comes after a locked script.",
+      );
+    }
+    const admin = createAdminClient();
+    const saved =
+      field.field === "shot_type"
+        ? await admin
+            .from("shots")
+            .update({ shot_type: field.shotType })
+            .eq("id", shotId)
+            .eq("organization_id", member.organizationId)
+        : await admin
+            .from("shots")
+            .update({ camera_angle: field.cameraAngle })
+            .eq("id", shotId)
+            .eq("organization_id", member.organizationId);
+    if (saved.error) return apiError(400, "validation", storyboardValidationMessage);
+    try {
+      await applyEpisodeCoverage(supabase, member.organizationId, row.episode_id);
+      await applyEpisodeEyeline(supabase, member.organizationId, row.episode_id);
+    } catch {
+      // The field save already landed. The shot page applies the same gate on load.
+    }
+    revalidatePath(`/episodes/${row.episode_id}/shots`);
+    return Response.json({ shotId }, { status: 200 });
+  }
+
   const saved = await supabase.rpc("save_shot_fields", {
     shot_id: shotId,
     field: field.field,
@@ -103,6 +145,15 @@ export async function PUT(
 
   if (typeof saved.data !== "string") {
     return apiError(400, "validation", storyboardValidationMessage);
+  }
+
+  if (field.field === "description") {
+    try {
+      await applyEpisodeCoverage(supabase, member.organizationId, row.episode_id);
+      await applyEpisodeEyeline(supabase, member.organizationId, row.episode_id);
+    } catch {
+      // The description save already landed. The shot page applies the same gate on load.
+    }
   }
 
   revalidatePath(`/episodes/${row.episode_id}/shots`);

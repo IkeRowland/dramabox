@@ -7,6 +7,9 @@ import {
   recordAssetStill,
   recordCharacterSheet,
   recordGrokJob,
+  recordShotMotion,
+  recordShotStill,
+  recordShotVideo,
   recordStylePicture,
   saveStyleText,
   styleTextSaved,
@@ -28,6 +31,7 @@ import {
   type GrokJobPatch,
 } from "../grok/client";
 import { openOrganizationGrokKey } from "../organizations/grok-key";
+import { policyOutsideShotMessage, shotOutsideContentPolicy } from "../shots/policy";
 import { shotClipAsksForAudio, stylePictureJobs, type StyleDevelopText, type StyleRole } from "../prompts/build";
 
 export type SpawnDependencies = {
@@ -40,6 +44,9 @@ export type SpawnDependencies = {
   recordPicture?: (job: GrokJob, part: StyleRole, patch: GrokJobPatch) => Promise<void>;
   recordSheet?: (job: GrokJob, patch: GrokJobPatch) => Promise<boolean | void>;
   recordStill?: (job: GrokJob, patch: GrokJobPatch) => Promise<boolean | void>;
+  recordShotStill?: (job: GrokJob, patch: GrokJobPatch) => Promise<boolean | void>;
+  recordMotion?: (job: GrokJob, patch: GrokJobPatch) => Promise<boolean | void>;
+  recordVideo?: (job: GrokJob, patch: GrokJobPatch) => Promise<boolean | void>;
   saveStyleText?: (job: GrokJob, parsed: StyleDevelopText) => Promise<void>;
 };
 
@@ -56,6 +63,16 @@ async function openKey(organizationId: string): Promise<{ ok: true; secret: stri
   return { ok: true, secret: opened.secret };
 }
 
+function lostFilePatch(patch: GrokJobPatch): GrokJobPatch {
+  return {
+    model_id: patch.model_id,
+    usage: patch.usage,
+    status: "recoverable",
+    failure_reason: null,
+    output_text: patch.output_text,
+  };
+}
+
 async function postOne(
   call: () => Promise<GrokJobPatch>,
   record: (patch: GrokJobPatch) => Promise<void>,
@@ -67,6 +84,16 @@ async function postOne(
 
 async function runGrokJob(job: GrokJob, organizationId: string, deps: SpawnDependencies): Promise<void> {
   const record = deps.record ?? recordGrokJob;
+  if (shotOutsideContentPolicy(job.prompt)) {
+    await record(job, {
+      model_id: modelFor(job),
+      usage: null,
+      status: "failed",
+      failure_reason: policyOutsideShotMessage,
+      output_text: null,
+    });
+    return;
+  }
   const opened = await (deps.openKey ?? openKey)(organizationId);
   if (!opened.ok) {
     await record(job, {
@@ -93,10 +120,18 @@ async function runGrokJob(job: GrokJob, organizationId: string, deps: SpawnDepen
 
   if (job.stage === "motion" || job.stage === "video") {
     const audio = shotClipAsksForAudio(job.prompt);
-    await postOne(
+    const patch = await postOne(
       async () => patchFromGrok(await grokVideo(opened.secret, job.prompt, fetchImpl, { audio })),
-      (patch) => record(job, patch),
+      (next) => record(job, next),
     );
+    if (job.stage === "motion" && patch.status === "succeeded" && patch.output_text) {
+      const stored = await (deps.recordMotion ?? recordShotMotion)(job, patch);
+      if (stored === false) await record(job, lostFilePatch(patch));
+    }
+    if (job.stage === "video" && patch.status === "succeeded" && patch.output_text) {
+      const stored = await (deps.recordVideo ?? recordShotVideo)(job, patch);
+      if (stored === false) await record(job, lostFilePatch(patch));
+    }
     return;
   }
 
@@ -112,17 +147,24 @@ async function runGrokJob(job: GrokJob, organizationId: string, deps: SpawnDepen
       );
     }
     if (patch.status === "succeeded" && patch.output_text) {
-      const stored =
-        job.stage === "still"
+      const shotStill = job.stage === "still" && Boolean(job.shotId) && !job.assetId;
+      const stored = shotStill
+        ? await (deps.recordShotStill ?? recordShotStill)(job, patch)
+        : job.stage === "still"
           ? await (deps.recordStill ?? recordAssetStill)(job, patch)
           : await (deps.recordSheet ?? recordCharacterSheet)(job, patch);
       if (stored === false) {
-        await record(job, {
-          ...patch,
-          status: "failed",
-          failure_reason: grokRequestFailedMessage,
-          output_text: null,
-        });
+        await record(
+          job,
+          shotStill
+            ? lostFilePatch(patch)
+            : {
+                ...patch,
+                status: "failed",
+                failure_reason: grokRequestFailedMessage,
+                output_text: null,
+              },
+        );
       }
     }
     return;

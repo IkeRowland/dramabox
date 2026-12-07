@@ -18,7 +18,22 @@ const videoPromptBody = z.strictObject({
   videoPrompt: z.string(),
 });
 
-const shotFieldBodySchema = z.union([descriptionBody, atmosphereBody, durationBody, videoPromptBody]);
+const shotTypeBody = z.strictObject({
+  shotType: z.string(),
+});
+
+const cameraAngleBody = z.strictObject({
+  cameraAngle: z.string(),
+});
+
+const shotFieldBodySchema = z.union([
+  descriptionBody,
+  atmosphereBody,
+  durationBody,
+  videoPromptBody,
+  shotTypeBody,
+  cameraAngleBody,
+]);
 
 const bridgeBodySchema = z.strictObject({
   afterShotId: z.uuid(),
@@ -32,7 +47,9 @@ export type ShotFieldBody =
   | { field: "description"; description: string }
   | { field: "atmosphere"; atmosphere: string }
   | { field: "duration"; durationSeconds: number }
-  | { field: "video_prompt"; videoPrompt: string };
+  | { field: "video_prompt"; videoPrompt: string }
+  | { field: "shot_type"; shotType: string }
+  | { field: "camera_angle"; cameraAngle: string };
 
 export function parseBridgeBody(body: unknown): { ok: true; afterShotId: string } | { ok: false } {
   const parsed = bridgeBodySchema.safeParse(body);
@@ -57,6 +74,12 @@ export function parseShotFieldBody(body: unknown): { ok: true; body: ShotFieldBo
   }
   if ("durationSeconds" in parsed.data) {
     return { ok: true, body: { field: "duration", durationSeconds: parsed.data.durationSeconds } };
+  }
+  if ("shotType" in parsed.data) {
+    return { ok: true, body: { field: "shot_type", shotType: parsed.data.shotType } };
+  }
+  if ("cameraAngle" in parsed.data) {
+    return { ok: true, body: { field: "camera_angle", cameraAngle: parsed.data.cameraAngle } };
   }
   return { ok: true, body: { field: "video_prompt", videoPrompt: parsed.data.videoPrompt } };
 }

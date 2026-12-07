@@ -1,18 +1,35 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { EpisodeResolutionForm } from "../projects/EpisodeResolutionForm";
 import type { Job } from "../../lib/domain/job";
 import {
+  grokImageModelLabel,
   grokKeySettingsHref,
+  grokTextModelLabel,
   planSettingsHref,
   studioGrokKeyLabel,
   type StudioPlanLabel,
 } from "../../lib/jobs/generation-gate";
-import type { StudioModelNames } from "../../lib/models/rules";
+import { videoModelLabel } from "../../lib/shots/production";
 import { GrokBalanceLabel } from "./GrokBalanceLabel";
-import { ModelPill } from "./ModelPill";
 import { ReloadEpisodeButton } from "./ReloadEpisodeButton";
 import { TasksDrawer } from "./TasksDrawer";
 import { BackIcon } from "./icons";
+
+const fixedModelPills = [
+  ["Text", grokTextModelLabel],
+  ["Image", grokImageModelLabel],
+  ["Video", videoModelLabel],
+] as const;
+
+function FixedModelPill({ kind, name }: { kind: "Text" | "Image" | "Video"; name: string }) {
+  return (
+    <span className="inline-flex h-8 shrink-0 items-center gap-2 rounded-pill border border-border bg-raised px-3 text-xs text-text">
+      <span className="text-text-muted">{kind}</span>
+      <span className="font-medium">{name}</span>
+    </span>
+  );
+}
 
 export function StudioTopBar({
   projectId,
@@ -24,10 +41,10 @@ export function StudioTopBar({
   resolution,
   jobs,
   jobsLoadFailed,
-  models,
   planLabel,
   grokKeySaved,
   grokBalanceUsd,
+  link,
 }: {
   projectId: string;
   episodeId: string;
@@ -38,10 +55,10 @@ export function StudioTopBar({
   resolution: string;
   jobs: readonly Job[];
   jobsLoadFailed: boolean;
-  models: StudioModelNames;
   planLabel: StudioPlanLabel;
   grokKeySaved: boolean;
   grokBalanceUsd: number | null;
+  link?: ReactNode;
 }) {
   const keyLabel = studioGrokKeyLabel(false);
   return (
@@ -64,9 +81,9 @@ export function StudioTopBar({
         <p className="shrink-0 text-xs whitespace-nowrap text-text-muted">{countLine}</p>
       </div>
       <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
-        <ModelPill kind="Text" draftName={models.text.draft} finalName={models.text.final} />
-        <ModelPill kind="Image" draftName={models.image.draft} finalName={models.image.final} />
-        <ModelPill kind="Video" draftName={models.video.draft} finalName={models.video.final} />
+        {fixedModelPills.map(([kind, name]) => (
+          <FixedModelPill key={kind} kind={kind} name={name} />
+        ))}
         <div className="flex shrink-0 items-center gap-2">
           <span aria-hidden="true" className="text-xs text-text-muted">
             Resolution
@@ -75,6 +92,7 @@ export function StudioTopBar({
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-2">
+        {link}
         {planLabel === "No plan" ? (
           <Link
             href={planSettingsHref}

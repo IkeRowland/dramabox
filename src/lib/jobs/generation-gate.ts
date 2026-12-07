@@ -5,6 +5,7 @@ export const grokKeyRequiredMessage = "A Grok key is required.";
 export const grokBillConfirmCopy = "xAI bills your Grok account.";
 export const grokTextModelLabel = "Grok 4.7";
 export const grokImageModelLabel = "Grok Imagine Image 2.0";
+export const grokVideoModelLabel = "Grok Imagine Video 1.5";
 export const rewriteConfirmCopy = `Rewrite with ${grokTextModelLabel}. ${grokBillConfirmCopy}`;
 export const developConfirmCopy = `Develop with ${grokTextModelLabel} and ${grokImageModelLabel}. ${grokBillConfirmCopy}`;
 

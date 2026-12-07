@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
 import type { Episode } from "../../lib/domain/episode";
 import type { ExtractKind, Job, JobStage, JobStatus } from "../../lib/domain/job";
 import {
@@ -17,7 +18,6 @@ import {
   readOrganizationGrokBalance,
   readOrganizationGrokKeyStatus,
 } from "../../lib/organizations/grok-key";
-import { studioModelNames, type StudioRouteName } from "../../lib/models/rules";
 import { grokPhaseFromOutput } from "../../lib/grok/response-stream";
 import { createClient } from "../../lib/supabase/server";
 import { JobRefresh } from "./JobRefresh";
@@ -93,33 +93,6 @@ function finiteNumber(value: unknown): number | null {
     if (Number.isFinite(parsed)) return parsed;
   }
   return null;
-}
-
-type CatalogEmbed = {
-  display_name?: unknown;
-  retired_at?: unknown;
-};
-
-function routeNames(rows: unknown): StudioRouteName[] {
-  if (!Array.isArray(rows)) return [];
-  const names: StudioRouteName[] = [];
-  for (const row of rows) {
-    if (!row || typeof row !== "object") continue;
-    const record = row as {
-      stage?: unknown;
-      tier?: unknown;
-      model_catalog?: CatalogEmbed | CatalogEmbed[] | null;
-    };
-    if (typeof record.stage !== "string" || typeof record.tier !== "string") continue;
-    const embedded = Array.isArray(record.model_catalog) ? record.model_catalog[0] : record.model_catalog;
-    names.push({
-      stage: record.stage,
-      tier: record.tier,
-      displayName: embedded && typeof embedded.display_name === "string" ? embedded.display_name : null,
-      retired: Boolean(embedded && typeof embedded.retired_at === "string"),
-    });
-  }
-  return names;
 }
 
 async function readPlanLabel(organizationId: string): Promise<StudioPlanLabel> {
@@ -199,7 +172,7 @@ export async function StudioShell({
   children: ReactNode;
 }) {
   const supabase = await createClient();
-  const [jobsRead, episodeCountRead, boundaryRead, maxPositionRead, routeRead, pauseRead, castKinds, planLabel, grokKey] =
+  const [jobsRead, episodeCountRead, boundaryRead, maxPositionRead, pauseRead, castKinds, planLabel, grokKey] =
     await Promise.all([
     supabase
       .from("jobs")
@@ -228,9 +201,6 @@ export async function StudioShell({
       .order("position", { ascending: false })
       .limit(1)
       .maybeSingle(),
-    supabase
-      .from("task_routes")
-      .select("stage, tier, model_catalog!task_routes_model_id_fkey(display_name, retired_at)"),
     supabase.rpc("live_generation_paused"),
     readEpisodeCastKinds(supabase, episode.id, episode.organizationId),
     readPlanLabel(episode.organizationId),
@@ -261,7 +231,6 @@ export async function StudioShell({
     : finiteNumber((maxPositionRead.data as { position?: unknown } | null)?.position);
   const refreshOpenJobs =
     jobs !== null && jobs.some((job) => job.status === "queued" || job.status === "running");
-  const models = studioModelNames(routeRead.error ? [] : routeNames(routeRead.data));
   const livePaused = pauseRead.data === true;
 
   return (
@@ -280,10 +249,17 @@ export async function StudioShell({
         resolution={episode.resolution}
         jobs={jobs ?? []}
         jobsLoadFailed={jobs === null}
-        models={models}
         planLabel={planLabel}
         grokKeySaved={grokKey.ok && grokKey.saved}
         grokBalanceUsd={grokBalance?.ok ? grokBalance.usd : null}
+        link={
+          <Link
+            href="/policy"
+            className="shrink-0 text-sm text-text-muted hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            Content policy
+          </Link>
+        }
       />
       {livePaused ? (
         <p role="status" className="shrink-0 border-b border-border px-4 py-2 text-sm text-text">

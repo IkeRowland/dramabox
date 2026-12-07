@@ -114,7 +114,13 @@ export function TasksDrawer({
                       {job.failureReason !== null && job.failureReason.trim() !== "" ? (
                         <p className="text-sm text-text-muted">{job.failureReason}</p>
                       ) : null}
-                      {(job.stage === "rewrite" || job.stage === "extract" || job.stage === "prompt" || job.stage === "storyboard") &&
+                      {(job.stage === "rewrite" ||
+                        job.stage === "extract" ||
+                        job.stage === "prompt" ||
+                        job.stage === "storyboard" ||
+                        job.stage === "still" ||
+                        job.stage === "motion" ||
+                        job.stage === "video") &&
                       job.status === "recoverable" ? (
                         <SecondaryButton className="mt-2" onClick={() => void recover(job.id)}>
                           {recoverRewriteLabel}

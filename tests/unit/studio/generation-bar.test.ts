@@ -9,12 +9,6 @@ vi.mock("next/navigation", () => ({
 import { StudioTopBar } from "../../../src/components/studio/StudioTopBar";
 import { grokKeySettingsHref, planSettingsHref } from "../../../src/lib/jobs/generation-gate";
 
-const models = {
-  text: { draft: null, final: null },
-  image: { draft: null, final: null },
-  video: { draft: null, final: null },
-};
-
 function bar(
   planLabel: "Monthly" | "Annual" | "No plan",
   grokKeySaved: boolean,
@@ -31,7 +25,6 @@ function bar(
       resolution: "720p",
       jobs: [],
       jobsLoadFailed: false,
-      models,
       planLabel,
       grokKeySaved,
       grokBalanceUsd,

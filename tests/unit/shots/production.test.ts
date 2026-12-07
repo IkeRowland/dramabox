@@ -44,16 +44,16 @@ test("video production metrics stay at zero and keep the project aspect ratio", 
   expect(aspectRatioLabel(null)).toBe(emptyField);
   expect(videoStatsLine(0, 0, "16:9")).toBe("0 shots · 0s · 16:9");
   expect(videoStatsLine(2, 24, "16:9")).toBe("2 shots · 24s · 16:9");
-  expect(videoFilters.map((filter) => filter.count)).toEqual([0, 0, 0]);
-  expect(videoMetrics.map((metric) => metric.count)).toEqual([0, 0, 0]);
+  expect(videoFilters([]).map((filter) => filter.count)).toEqual([0, 0, 0]);
+  expect(videoMetrics([]).map((metric) => metric.count)).toEqual([0, 0, 0]);
   expect(videoActions.map((action) => action.label)).toEqual([
     "Rebuild storyboard",
     "Batch prompts",
     "Select",
     "Batch videos",
   ]);
-  expect(inspectorFooter("720p")).toBe("Not chosen · 720p");
-  expect(inspectorFooter("  ")).toBe(`Not chosen · ${emptyField}`);
+  expect(inspectorFooter("720p")).toBe("Grok Imagine Video 1.5 · 720p");
+  expect(inspectorFooter("  ")).toBe(`Grok Imagine Video 1.5 · ${emptyField}`);
   expect(playerTimecode).toBe("0:00");
   expect(shotLengthHelp).toBe("8–15s");
 });
@@ -86,7 +86,7 @@ test("empty video production keeps three columns, em dashes, and a disabled gene
   expect(html).toContain(videoPromptLabel);
   expect(html).toContain(referenceTrayLabel);
   expect(html).toContain(boundReferencesLabel);
-  expect(html).toContain("Not chosen · 720p");
+  expect(html).toContain("Grok Imagine Video 1.5 · 720p");
   expect(html).toMatch(/data-reference-tray[^>]*><\/div>/);
   expect(html).toMatch(/data-bound-references[^>]*><\/div>/);
   for (const label of shotFields) expect(html).toContain(label);
