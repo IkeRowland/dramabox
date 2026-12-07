@@ -64,8 +64,8 @@ test("empty merge keeps the film well, the shot grid, and a disabled merge", () 
   const markDone = html.match(/<button[^>]*data-action="mark-done"[^>]*>/)?.[0] ?? "";
   const clear = html.match(/<button[^>]*data-action="clear-selection"[^>]*>/)?.[0] ?? "";
   const merge = html.match(/<button[^>]*data-action="merge-selected"[^>]*>/)?.[0] ?? "";
-  expect(hasDisabledAttribute(markDone)).toBe(true);
-  expect(html).toContain("Mark done stays closed until the film can be finished.");
+  expect(hasDisabledAttribute(markDone)).toBe(false);
+  expect(html).not.toContain("Mark done stays closed until the film can be finished.");
   expect(hasDisabledAttribute(clear)).toBe(false);
   expect(hasDisabledAttribute(merge)).toBe(true);
 });
@@ -82,9 +82,34 @@ test("mark done stays disabled when the episode is not ready to finish", () => {
   const html = renderToStaticMarkup(createElement(MergeExport, { shots }));
   const markDone = html.match(/<button[^>]*data-action="mark-done"[^>]*>/)?.[0] ?? "";
   expect(hasDisabledAttribute(markDone)).toBe(true);
+  expect(markDoneDisabledReason(shots)).toBe("Shot 00 has no clip.");
   expect(html).toContain(markDoneDisabledReason(shots));
-  expect(html).toContain("An on-camera shot has no clip.");
+  expect(html).toContain("Shot 00 has no clip.");
   expect(html).not.toContain("api.x.ai");
+});
+
+test("a finished episode offers undo until it is marked open again", () => {
+  const shots: DoneShot[] = [
+    {
+      id: "shot-1",
+      number: 1,
+      videoOutput: "ready",
+      lines: [{ id: "line-1", delivery: "on_camera", speechOutput: null }],
+    },
+  ];
+  const doneHtml = renderToStaticMarkup(
+    createElement(MergeExport, { shots, episodeStatus: "done", episodeId: "episode-1" }),
+  );
+  const openHtml = renderToStaticMarkup(
+    createElement(MergeExport, { shots, episodeStatus: "locked", episodeId: "episode-1" }),
+  );
+  const doneButton = doneHtml.match(/<button[^>]*data-action="mark-done"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
+  const openButton = openHtml.match(/<button[^>]*data-action="mark-done"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
+  expect(doneButton).toContain("Undo done");
+  expect(hasDisabledAttribute(doneButton)).toBe(false);
+  expect(openButton).toContain(markDoneLabel);
+  expect(openButton).not.toContain("Undo done");
+  expect(doneHtml).not.toContain("productions/");
 });
 
 function hasDisabledAttribute(tag: string): boolean {
@@ -92,7 +117,7 @@ function hasDisabledAttribute(tag: string): boolean {
   return /\sdisabled(?:=|\s|>)/.test(withoutClass);
 }
 
-test("the merge route paints both regions and does not run a merge", () => {
+test("the merge page paints both regions and leaves the stitch on the job", () => {
   const page = readFileSync("src/app/(studio)/episodes/[episodeId]/merge/page.tsx", "utf8");
   const surface = readFileSync("src/components/merge/MergeExport.tsx", "utf8");
   const copy = readFileSync("src/lib/merge/surface.ts", "utf8");
@@ -103,7 +128,10 @@ test("the merge route paints both regions and does not run a merge", () => {
   expect(page).toContain("isStageBlocked");
   expect(page).toContain('stagePath="/merge"');
   expect(surface).toContain('variant="header"');
-  expect(surface).not.toContain("onClick={");
+  expect(surface).toContain("selectEligibleLabel");
+  expect(surface).toContain("mergeConfirmCopy");
+  expect(surface).toContain('data-action="select-eligible"');
+  expect(page).toContain("loadMergeBoard");
   expect(reload).toContain("router.refresh");
 
   for (const source of [page, surface, copy]) {

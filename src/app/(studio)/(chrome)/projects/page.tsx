@@ -15,6 +15,7 @@ import {
 } from "../../../../components/studio/SuspendedAccount";
 import { ApiError, callerIsSuspended } from "../../../../lib/auth/require-member";
 import { createClient } from "../../../../lib/supabase/server";
+import { createAdminClient } from "../../../../lib/supabase/admin";
 
 function dialogRequested(value: string | string[] | undefined): boolean {
   const flag = Array.isArray(value) ? value[0] : value;
@@ -159,6 +160,8 @@ async function ProjectsContent({
     );
   }
 
+  await signStoredCovers(projects);
+
   const styles = stylesResult.error
     ? []
     : withStylePictures(
@@ -192,4 +195,27 @@ async function ProjectsContent({
       />
     </LauncherFrame>
   );
+}
+
+async function signStoredCovers(projects: LauncherProject[]): Promise<void> {
+  const stored = projects.flatMap((project) =>
+    project.coverPath && !/^https?:\/\//i.test(project.coverPath) ? [project.coverPath] : [],
+  );
+  if (stored.length === 0) return;
+  try {
+    const admin = createAdminClient();
+    const signed = await admin.storage.from("productions").createSignedUrls([...new Set(stored)], 60 * 60);
+    const urls = new Map<string, string>();
+    for (const item of signed.data ?? []) {
+      if (item.path && item.signedUrl) urls.set(item.path, item.signedUrl);
+    }
+    for (const project of projects) {
+      if (!project.coverPath || /^https?:\/\//i.test(project.coverPath)) continue;
+      project.coverPath = urls.get(project.coverPath) ?? null;
+    }
+  } catch {
+    for (const project of projects) {
+      if (project.coverPath && !/^https?:\/\//i.test(project.coverPath)) project.coverPath = null;
+    }
+  }
 }

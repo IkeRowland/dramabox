@@ -3,6 +3,7 @@ import { MergeExport } from "../../../../../components/merge/MergeExport";
 import { BlockedRow } from "../../../../../components/studio/BlockedRow";
 import { StudioShell } from "../../../../../components/studio/StudioShell";
 import { stageBlocks } from "../../../../../components/studio/stage-blocks";
+import { loadMergeBoard } from "../../../../../lib/merge/load";
 import { isStageBlocked } from "../../../../../lib/studio/frame";
 import { SuspendedAccount } from "../../../../../components/studio/SuspendedAccount";
 import { EpisodeNotFound } from "../episode-not-found";
@@ -37,10 +38,21 @@ async function MergeStage({
     status: episode.status,
   });
   const block = stageBlocks.merge;
+  const board = await loadMergeBoard(episode.id, episode.organizationId);
   return (
     <StudioShell projectId={loaded.season.projectId} episode={episode} stagePath="/merge">
-      <MergeExport>
-        {blocked ? (
+      <MergeExport
+        episodeId={episode.id}
+        projectId={loaded.season.projectId}
+        roomAttached={board.beds.roomPath !== null}
+        cards={board.cards}
+        films={board.films}
+        titles={board.titles}
+        captions={board.captions}
+        shots={board.doneShots}
+        episodeStatus={episode.status}
+      >
+        {blocked && board.cards.length === 0 ? (
           <BlockedRow
             reason={block.reason}
             href={`/episodes/${episode.id}${block.path}`}
